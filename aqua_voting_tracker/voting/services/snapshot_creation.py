@@ -6,6 +6,7 @@ from typing import Iterable, Iterator, List
 from django.conf import settings
 from django.db.transaction import atomic
 
+from aqua_voting_tracker.voting.contract_votes import market_votes, uses_contract
 from aqua_voting_tracker.voting.marketkeys.base import BaseMarketKeysProvider
 from aqua_voting_tracker.voting.models import Vote, VotingSnapshot, VotingSnapshotAsset
 
@@ -53,8 +54,9 @@ class SnapshotCreationUseCase:
         self.market_key_provider = market_key_provider
 
     def get_votes_aggregation(self, timestamp: datetime) -> dict:
-        # TODO
-        # queryset = Vote.objects.filter_by_min_term(self.VOTING_MIN_TERM).filter_exist_at(timestamp)
+        if uses_contract(timestamp):
+            return market_votes(timestamp)
+
         queryset = Vote.objects.filter_exist_at(timestamp)
 
         votes_aggregation = {}
@@ -104,6 +106,10 @@ class SnapshotCreationUseCase:
                     votes_sum=str(stat['votes_value']),
                     votes_count=stat['voting_amount'],
                 ))
+
+            if upvote_stats and 'market_total' in upvote_stats[0]:
+                # Market floors the sum of both exact lane numerators once.
+                snapshot_record.upvote_value = snapshot_record.votes_value = upvote_stats[0]['market_total']
 
             if not snapshot_record.downvote_immunity:
                 for stat in downvote_stats:

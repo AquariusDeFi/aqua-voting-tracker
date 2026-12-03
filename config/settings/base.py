@@ -210,3 +210,8 @@ AMM_SHARE = 5
 # --------------------------------------------------------------------------
 
 PROMETHEUS_METRICS_NAMESPACE = 'aqua_voting_tracker'
+
+# Contract Vote history can be collected while Classic remains the authoritative source.
+CONTRACT_VOTES_URL = env('CONTRACT_VOTES_URL', default='')
+MARKET_VOTING_CONTRACT_ID = env('MARKET_VOTING_CONTRACT_ID', default='')
+CONTRACT_VOTES_CUTOVER_AT = env.int('CONTRACT_VOTES_CUTOVER_AT', default=0)

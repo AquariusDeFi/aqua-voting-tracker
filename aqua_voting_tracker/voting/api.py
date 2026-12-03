@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 
 from aqua_voting_tracker.utils.drf.filters import MultiGetFilterBackend
+from aqua_voting_tracker.voting.contract_votes import account_votes, latest_timestamp, uses_contract
 from aqua_voting_tracker.voting.models import Vote, VotingSnapshot
 from aqua_voting_tracker.voting.pagination import BaseVotingPagination, FakePagination
 from aqua_voting_tracker.voting.serializers import (
@@ -96,6 +97,9 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         except (ValueError, OverflowError):
             raise ParseError()
 
+        if uses_contract(timestamp):
+            return account_votes(timestamp, self.kwargs['market_key'])
+
         votes = Vote.objects.filter(
             market_key=self.kwargs.get('market_key', ''),
         ).filter_exist_at(
@@ -119,7 +123,7 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         if f'{self.timestamp_param}=' in query_string:
             return
 
-        now = int(timezone.now().timestamp())
+        now = latest_timestamp(timezone.now())
         if query_string:
             query_string += '&'
         query_string += f'{self.timestamp_param}={now}'

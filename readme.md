@@ -177,3 +177,27 @@ Project Link: [https://github.com/AquaToken/aqua-voting-tracker](https://github.
 [license-shield]: https://img.shields.io/github/license/AquaToken/aqua-voting-tracker.svg?style=for-the-badge
 [license-url]: https://github.com/AquaToken/aqua-voting-tracker/blob/master/LICENSE.txt
 [product-screenshot]: images/screenshot.png
+
+### Market voting source
+
+Set `CONTRACT_VOTES_URL` to ice-distributor and `MARKET_VOTING_CONTRACT_ID` to the
+Market contract on `STELLAR_PASSPHRASE`. Run the usual migrations and Celery worker
+and beat. The background sync imports each complete ledger window in one database
+transaction. It resolves asset contract pairs using the configured marketkeys
+tracker. Unmapped and multi-asset routes are excluded from voting weight.
+
+Leave `CONTRACT_VOTES_CUTOVER_AT` at zero during shadowing. A positive Unix
+timestamp enables the Market source for instants at or after the cutoff.
+Earlier requests keep Classic data. Requests without an explicit time use the
+latest fully indexed close after cutoff. Explicit times beyond indexed coverage return
+503 and snapshot jobs retry the original instant. Per-voter weights and asset
+components each floor their exact numerator. Market totals floor once after
+aggregation, so a sum of displayed components can differ by one or more stroops.
+
+Run `manage.py compare_contract_votes power-snapshot.json` during shadowing.
+Supply independent Upvote evidence with `network_id`, `ledger`, `ledger_hash`
+and a `lanes` list containing `voter`, `lane` and integral `power_stroops`
+for every Classic ICE voting lane. Use null for a verified missing voting
+source. The report compares per-market raw Classic votes, the whole-power scalar
+prediction and observed Market weights. The command exits unsuccessfully when
+any market differs by more than 1% from the prediction.
