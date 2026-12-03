@@ -37,7 +37,8 @@ class Command(BaseCommand):
         actual = {market: int(stats[0]['market_total'] * STROOPS) for market, stats in aggregate.items()}
         classic = Vote.objects.filter_exist_at(at).values_list('voting_account', 'market_key', 'asset', 'amount')
         rows = ((voter, key, asset, int(value * STROOPS)) for voter, key, asset, value in classic.iterator())
-        mapped = set(market_mapping(get_marketkeys_provider()).values())
+        registry = market_mapping(get_marketkeys_provider())
+        mapped = {key for key, registered in registry.values() if registered <= close.closed_at}
         report = compare_votes(rows, powers, mapped, {asset: lane for lane, asset in lane_assets().items()}, actual)
         unknown = 0
         multi = 0
@@ -45,7 +46,7 @@ class Command(BaseCommand):
             for vote in revision.votes:
                 if len(vote['assets']) != 2:
                     multi += 1
-                elif vote['market_key'] is None:
+                elif tuple(vote['assets']) not in registry or registry[tuple(vote['assets'])][1] > close.closed_at:
                     unknown += 1
         report.update(unmapped_contract_routes=unknown, multi_asset_contract_routes=multi, ledger=close.sequence,
                       ledger_hash=close.ledger_hash, closed_at=close.closed_at,

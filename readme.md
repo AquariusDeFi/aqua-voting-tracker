@@ -184,7 +184,9 @@ Set `CONTRACT_VOTES_URL` to ice-distributor and `MARKET_VOTING_CONTRACT_ID` to t
 Market contract on `STELLAR_PASSPHRASE`. Run the usual migrations and Celery worker
 and beat. The background sync imports each complete ledger window in one database
 transaction. It resolves asset contract pairs using the configured marketkeys
-tracker. Unmapped and multi-asset routes are excluded from voting weight.
+tracker. Pair registration takes effect at the first stored close at or after the
+registry record's UTC creation time, including for previously cast votes.
+Unmapped and multi-asset routes are excluded from voting weight.
 
 Leave `CONTRACT_VOTES_CUTOVER_AT` at zero during shadowing. A positive Unix
 timestamp enables the Market source for instants at or after the cutoff.

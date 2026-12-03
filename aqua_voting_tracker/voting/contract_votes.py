@@ -6,12 +6,19 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import transaction
 from django.db.models import OuterRef, Subquery
+from django.utils.dateparse import parse_datetime
+from django.utils.timezone import is_aware
 
 from rest_framework.exceptions import APIException
 
 import requests
 
-from aqua_voting_tracker.voting.models import ContractVoteClose, ContractVoteFeed, ContractVoteRevision
+from aqua_voting_tracker.voting.models import (
+    ContractMarketRegistration,
+    ContractVoteClose,
+    ContractVoteFeed,
+    ContractVoteRevision,
+)
 
 
 HORIZON = 156 * 7 * 86400
@@ -39,7 +46,8 @@ def uses_contract(timestamp):
 def latest_timestamp(now):
     if not uses_contract(now):
         return int(now.timestamp())
-    latest = ContractVoteClose.objects.filter(feed__in=configured_feed()).order_by('-sequence').first()
+    closes = ContractVoteClose.objects.filter(feed__in=configured_feed().filter(registry_ready=True))
+    latest = closes.order_by('-sequence').first()
     if not latest or latest.closed_at < settings.CONTRACT_VOTES_CUTOVER_AT:
         raise VotesUnavailable()
     return min(latest.closed_at, int(now.timestamp()))
@@ -47,7 +55,7 @@ def latest_timestamp(now):
 
 def close_at(timestamp):
     at = int(timestamp.timestamp())
-    closes = ContractVoteClose.objects.filter(feed__in=configured_feed())
+    closes = ContractVoteClose.objects.filter(feed__in=configured_feed().filter(registry_ready=True))
     last = closes.order_by('-sequence').first()
     if not last or last.closed_at < at:
         raise VotesUnavailable()
@@ -84,7 +92,7 @@ def validate_curve(curve, at):
         previous = end
 
 
-def translate(votes, market_keys):
+def allocation_routes(votes):
     result = []
     total = 0
     pairs = set()
@@ -95,7 +103,7 @@ def translate(votes, market_keys):
             raise ValueError('Invalid Market vote allocation.')
         total += bps
         pairs.add(assets)
-        result.append({'assets': list(assets), 'market_key': market_keys.get(assets), 'bps': bps})
+        result.append({'assets': list(assets), 'bps': bps})
     if len(result) > 8:
         raise ValueError('Market lane exceeds eight allocations.')
     return result
@@ -143,13 +151,15 @@ def apply_window(after, data, market_keys):
             validate_curve(curve, times[seq])
         revisions.append(ContractVoteRevision(
             feed=feed, ledger=seq, cursor=cursor, voter=row['voter'], lane=row['lane'],
-            curve=curve, votes=translate(row['votes'], market_keys),
+            curve=curve, votes=allocation_routes(row['votes']),
         ))
         previous_seq, feed.last_cursor = seq, cursor
     ContractVoteClose.objects.bulk_create(objects)
     ContractVoteRevision.objects.bulk_create(revisions)
+    save_registrations(feed, market_keys)
     feed.last_ledger = end
-    feed.save(update_fields=['last_ledger', 'last_cursor'])
+    feed.registry_ready = True
+    feed.save(update_fields=['last_ledger', 'last_cursor', 'registry_ready'])
     return True
 
 
@@ -175,21 +185,29 @@ def lane_assets():
     return {'Own': own, 'Incoming': incoming}
 
 
-def current_revisions(close, market_key=None):
+def current_revisions(close):
     rows = ContractVoteRevision.objects.filter(feed_id=close.feed_id, ledger__lte=close.sequence)
     latest = rows.filter(voter=OuterRef('voter'), lane=OuterRef('lane')).order_by('-ledger').values('pk')[:1]
     rows = rows.filter(pk=Subquery(latest)).exclude(votes=[])
-    if market_key is not None:
-        rows = rows.filter(votes__contains=[{'market_key': market_key}])
     return rows
 
 
 def contributions(close, market_key=None):
+    registrations = ContractMarketRegistration.objects.filter(feed_id=close.feed_id, registered_at__lte=close.closed_at)
+    rows = current_revisions(close)
+    if market_key is not None:
+        registrations = registrations.filter(market_key=market_key)
+    markets = {(a, b): k for a, b, k in registrations.values_list('first_asset', 'second_asset', 'market_key')}
+    if market_key is not None:
+        if not markets:
+            return
+        pair, = markets
+        rows = rows.filter(votes__contains=[{'assets': list(pair)}])
     assets = lane_assets()
-    for row in current_revisions(close, market_key).iterator():
+    for row in rows.iterator():
         for vote in row.votes:
-            market = vote['market_key']
-            if market and (market_key is None or market == market_key):
+            market = markets.get(tuple(vote['assets']))
+            if market:
                 yield market, row.voter, assets[row.lane], numerator(row.curve, vote['bps'], close.closed_at)
 
 
@@ -226,8 +244,31 @@ def market_mapping(provider):
             continue
         pair = tuple(sorted(assets))
         key = row['account_id']
-        if markets.get(pair, key) != key or seen.get(key, pair) != pair:
+        # The market-key service timestamps insertion into its registry with created_at.
+        # An on-chain lock's locked_at can precede public registration.
+        created_at = parse_datetime(row['created_at'])
+        if created_at is None or not is_aware(created_at):
+            raise ValueError('Market-key registration has no timezone-aware timestamp.')
+        registered = int(created_at.timestamp()) + int(bool(created_at.microsecond))
+        record = (key, registered)
+        if markets.get(pair, record) != record or seen.get(key, pair) != pair:
             raise ValueError('Ambiguous market-key mapping.')
-        markets[pair] = key
+        markets[pair] = record
         seen[key] = pair
     return markets
+
+
+def save_registrations(feed, market_keys):
+    existing = {(a, b): (key, at) for a, b, key, at in feed.contractmarketregistration_set.values_list(
+        'first_asset', 'second_asset', 'market_key', 'registered_at',
+    )}
+    new = []
+    for pair, record in market_keys.items():
+        key, at = record
+        if pair in existing:
+            if existing[pair] != record:
+                raise ValueError('Market registry changed an existing pair identity or registration time.')
+        else:
+            new.append(ContractMarketRegistration(feed=feed, first_asset=pair[0], second_asset=pair[1],
+                                                  market_key=key, registered_at=at))
+    ContractMarketRegistration.objects.bulk_create(new)

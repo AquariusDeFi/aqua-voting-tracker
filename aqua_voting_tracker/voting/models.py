@@ -146,6 +146,7 @@ class ContractVoteFeed(models.Model):
     contract = models.CharField(max_length=56)
     last_ledger = models.PositiveBigIntegerField(default=0)
     last_cursor = models.PositiveBigIntegerField(default=0)
+    registry_ready = models.BooleanField(default=False)
 
     class Meta:
         unique_together = [('network', 'contract')]
@@ -173,3 +174,14 @@ class ContractVoteRevision(models.Model):
 
     class Meta:
         unique_together = [('feed', 'cursor'), ('feed', 'voter', 'lane', 'ledger')]
+
+
+class ContractMarketRegistration(models.Model):
+    feed = models.ForeignKey(ContractVoteFeed, on_delete=models.CASCADE)
+    first_asset = models.CharField(max_length=56)
+    second_asset = models.CharField(max_length=56)
+    market_key = models.CharField(max_length=56)
+    registered_at = models.PositiveBigIntegerField()
+
+    class Meta:
+        unique_together = [('feed', 'first_asset', 'second_asset'), ('feed', 'market_key')]

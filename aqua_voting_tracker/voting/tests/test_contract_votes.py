@@ -24,8 +24,8 @@ class ContractVotesTest(TestCase):
 
     def test_pinned_history_preserves_individual_floors_and_exact_market_weight(self):
         window = self.window()
-        apply_window(0, window, {('A', 'B'): 'market'})
-        apply_window(0, window, {('A', 'B'): 'market'})
+        apply_window(0, window, {('A', 'B'): ('market', 50)})
+        apply_window(0, window, {('A', 'B'): ('market', 50)})
         with patch('requests.get', side_effect=AssertionError('user request touched HTTP')):
             current = self.client.get('/api/market-keys/market/votes/?timestamp=107&include_assets=1')
             self.assertEqual([(r['voting_account'], r['votes_value'], r['asset_votes'][0]['votes_value'])
@@ -70,7 +70,7 @@ class ContractVotesTest(TestCase):
         self.assertFalse(ContractVoteClose.objects.exists())
         window = self.window()
         window['results'][0]['votes'][0]['assets'] = ['A', 'B', 'C']
-        apply_window(0, window, {('A', 'B'): 'known'})
+        apply_window(0, window, {('A', 'B'): ('known', 50)})
         rows = self.client.get('/api/market-keys/known/votes/?timestamp=107').json()['results']
         self.assertEqual([r['voting_account'] for r in rows], ['B'])
 
@@ -86,7 +86,7 @@ class ContractVotesTest(TestCase):
     def test_same_voter_both_lanes_keep_separate_floors(self):
         window = self.window()
         window['results'][1]['voter'] = 'A'
-        apply_window(0, window, {('A', 'B'): 'market'})
+        apply_window(0, window, {('A', 'B'): ('market', 50)})
         data = self.client.get('/api/market-keys/market/votes/?timestamp=107&include_assets=1').json()['results']
         self.assertEqual(data, [{'voting_account': 'A', 'votes_value': '0.0000003', 'asset_votes': [
             {'asset': 'dICE:issuer', 'votes_value': '0.0000001'},
@@ -94,7 +94,22 @@ class ContractVotesTest(TestCase):
         ]}])
 
     def test_latest_read_pins_the_indexed_close_and_preserves_explicit_uncovered_time(self):
-        apply_window(0, self.window(), {('A', 'B'): 'market'})
+        apply_window(0, self.window(), {('A', 'B'): ('market', 50)})
         page = self.client.get('/api/market-keys/market/votes/?include_assets=1')
         self.assertEqual((page.status_code, page.json().get('as_of')), (200, 110))
         self.assertEqual(self.client.get('/api/market-keys/market/votes/?timestamp=111').status_code, 503)
+
+    def test_registration_between_closes_revalues_an_unchanged_route_only_from_the_next_close(self):
+        from aqua_voting_tracker.voting.contract_votes import account_votes, market_mapping
+        window = self.window()
+        window['results'] = window['results'][:2]
+        apply_window(0, window, {})
+        registry = market_mapping([{'asset1_contract': 'A', 'asset2_contract': 'B', 'account_id': 'market',
+                                    'created_at': '1970-01-01T00:01:50.250Z'}])
+        window.update(ledger=14, closed_at=120, ledger_hash='f' * 64, next_after_ledger=14, results=[],
+                      closes=[{'sequence': 13, 'closed_at': 116, 'ledger_hash': 'd' * 64},
+                              {'sequence': 14, 'closed_at': 120, 'ledger_hash': 'f' * 64}])
+        apply_window(12, window, registry)
+        for t, count in [(104, 0), (110, 0), (114, 0), (116, 2), (120, 2)]:
+            with self.subTest(t=t):
+                self.assertEqual(len(account_votes(datetime.fromtimestamp(t, timezone.utc), 'market')), count)
