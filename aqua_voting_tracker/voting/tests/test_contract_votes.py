@@ -113,3 +113,14 @@ class ContractVotesTest(TestCase):
         for t, count in [(104, 0), (110, 0), (114, 0), (116, 2), (120, 2)]:
             with self.subTest(t=t):
                 self.assertEqual(len(account_votes(datetime.fromtimestamp(t, timezone.utc), 'market')), count)
+
+    def test_exact_components_bind_vote_and_donor_readers_to_the_same_close(self):
+        window = self.window()
+        window['results'][1]['voter'] = 'A'
+        apply_window(0, window, {('A', 'B'): ('market', 50)})
+        response = self.client.get('/api/market-keys/market/votes/?timestamp=107&include_assets=1&exact=1').json()
+        self.assertEqual(response['ledger'], {'sequence': 11, 'closed_at': 104, 'hash': 'b' * 64})
+        self.assertEqual(response['market_contract'], 'contract')
+        self.assertEqual(response['weight_denominator'], HORIZON)
+        self.assertEqual([a['weight_numerator'] for a in response['results'][0]['asset_votes']],
+                         [str(3 * HORIZON // 2)] * 2)

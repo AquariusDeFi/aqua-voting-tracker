@@ -17,10 +17,11 @@ from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 
 from aqua_voting_tracker.utils.drf.filters import MultiGetFilterBackend
-from aqua_voting_tracker.voting.contract_votes import account_votes, latest_timestamp, uses_contract
+from aqua_voting_tracker.voting.contract_votes import HORIZON, account_votes, close_at, latest_timestamp, uses_contract
 from aqua_voting_tracker.voting.models import Vote, VotingSnapshot
 from aqua_voting_tracker.voting.pagination import BaseVotingPagination, FakePagination
 from aqua_voting_tracker.voting.serializers import (
+    ExactVotingAccountStatsSerializer,
     VotingAccountAssetStatsSerializer,
     VotingAccountStatsSerializer,
     VotingSnapshotSerializer,
@@ -86,6 +87,8 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
     timestamp_param = 'timestamp'
 
     def get_serializer_class(self):
+        if self.request.query_params.get('exact') == '1':
+            return ExactVotingAccountStatsSerializer
         if self.request.query_params.get('include_assets') == '1':
             return VotingAccountAssetStatsSerializer
         return super().get_serializer_class()
@@ -97,6 +100,11 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         except (ValueError, OverflowError):
             raise ParseError()
 
+        if self.request.query_params.get('exact') == '1':
+            if self.request.query_params.get('include_assets') != '1' or not settings.MARKET_VOTING_CONTRACT_ID:
+                raise ParseError('Exact Market votes require include_assets=1 and a configured contract.')
+            self.contract_close = close_at(timestamp)
+            return account_votes(timestamp, self.kwargs['market_key'], self.contract_close)
         if uses_contract(timestamp):
             return account_votes(timestamp, self.kwargs['market_key'])
 
@@ -147,7 +155,13 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         network_id = hashlib.sha256(settings.STELLAR_PASSPHRASE.encode()).hexdigest()
         contents = {'as_of': int(request.query_params[self.timestamp_param]), 'network_id': network_id,
                     'market_key': self.kwargs['market_key'], 'results': data}
+        binding = {}
+        if request.query_params.get('exact') == '1':
+            close = self.contract_close
+            binding = {'ledger': {'sequence': close.sequence, 'hash': close.ledger_hash, 'closed_at': close.closed_at},
+                       'market_contract': settings.MARKET_VOTING_CONTRACT_ID, 'weight_denominator': HORIZON}
+            contents.update(binding)
         view_id = hashlib.sha256(json.dumps(contents, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         response = self.get_paginated_response(self.paginate_queryset(data))
-        response.data.update(as_of=contents['as_of'], network_id=network_id, view_id=view_id)
+        response.data.update(as_of=contents['as_of'], network_id=network_id, view_id=view_id, **binding)
         return response

@@ -215,12 +215,13 @@ def amount(n):
     return Decimal(n // HORIZON) / STROOPS
 
 
-def account_votes(timestamp, market):
+def account_votes(timestamp, market, close=None):
     weights = defaultdict(Counter)
-    for _, voter, asset, n in contributions(close_at(timestamp), market):
+    for _, voter, asset, n in contributions(close or close_at(timestamp), market):
         weights[voter][asset] += n
     return [{'voting_account': voter, 'votes_value': amount(sum(components.values())),
-             'asset_components': [{'asset': a, 'votes_value': amount(n)} for a, n in sorted(components.items())]}
+             'asset_components': [{'asset': a, 'votes_value': amount(n), 'weight_numerator': str(n)}
+                                  for a, n in sorted(components.items())]}
             for voter, components in sorted(weights.items())]
 
 

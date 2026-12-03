@@ -203,3 +203,10 @@ for every Classic ICE voting lane. Use null for a verified missing voting
 source. The report compares per-market raw Classic votes, the whole-power scalar
 prediction and observed Market weights. The command exits unsuccessfully when
 any market differs by more than 1% from the prediction.
+
+For voting incentives, request the historical market vote list with
+`include_assets=1&exact=1` and a Unix timestamp. The response includes the
+Market contract ID, ledger sequence/hash/close time and `weight_denominator`.
+Each asset includes its integer `weight_numerator`. Divide by the denominator
+to obtain stroops and apply rounding only after the required aggregation.
+This option reads the indexed Market while the default source is still Classic.
