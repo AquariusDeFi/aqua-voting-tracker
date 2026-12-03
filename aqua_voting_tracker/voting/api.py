@@ -131,7 +131,7 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         if f'{self.timestamp_param}=' in query_string:
             return
 
-        now = latest_timestamp(timezone.now())
+        now = latest_timestamp(timezone.now(), exact=self.request.query_params.get('exact') == '1')
         if query_string:
             query_string += '&'
         query_string += f'{self.timestamp_param}={now}'

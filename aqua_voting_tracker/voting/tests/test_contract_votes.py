@@ -114,6 +114,13 @@ class ContractVotesTest(TestCase):
             with self.subTest(t=t):
                 self.assertEqual(len(account_votes(datetime.fromtimestamp(t, timezone.utc), 'market')), count)
 
+    @override_settings(CONTRACT_VOTES_CUTOVER_AT=0)
+    def test_exact_request_defaults_to_latest_indexed_market_in_shadow(self):
+        apply_window(0, self.window(), {('A', 'B'): ('market', 50)})
+        response = self.client.get('/api/market-keys/market/votes/', {'include_assets': 1, 'exact': 1})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['as_of'], 110)
+
     def test_exact_components_bind_vote_and_donor_readers_to_the_same_close(self):
         window = self.window()
         window['results'][1]['voter'] = 'A'

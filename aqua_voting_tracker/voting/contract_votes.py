@@ -43,12 +43,12 @@ def uses_contract(timestamp):
     return cutover > 0 and timestamp.timestamp() >= cutover
 
 
-def latest_timestamp(now):
-    if not uses_contract(now):
+def latest_timestamp(now, exact=False):
+    if not exact and not uses_contract(now):
         return int(now.timestamp())
     closes = ContractVoteClose.objects.filter(feed__in=configured_feed().filter(registry_ready=True))
     latest = closes.order_by('-sequence').first()
-    if not latest or latest.closed_at < settings.CONTRACT_VOTES_CUTOVER_AT:
+    if not latest or (not exact and latest.closed_at < settings.CONTRACT_VOTES_CUTOVER_AT):
         raise VotesUnavailable()
     return min(latest.closed_at, int(now.timestamp()))
 
