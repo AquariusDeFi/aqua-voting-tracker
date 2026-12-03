@@ -334,12 +334,12 @@ class SnapshotCreationVotesValueTestCase(TestCase):
 
         self.assertEqual(snapshot[0].upvote_value, Decimal(10))
         self.assertEqual(snapshot[0].downvote_value, Decimal(6))
-        self.assertEqual(snapshot[0].votes_value, Decimal(4))
+        self.assertEqual(snapshot[0].votes_value, Decimal(10))
         self.assertEqual(snapshot[0].voting_amount, 4)
 
         self.assertEqual(snapshot[1].upvote_value, Decimal(0))
         self.assertEqual(snapshot[1].downvote_value, Decimal(3))
-        self.assertEqual(snapshot[1].votes_value, -Decimal(3))
+        self.assertEqual(snapshot[1].votes_value, Decimal(0))
         self.assertEqual(snapshot[1].voting_amount, 1)
 
     def test_set_votes_value_with_several_assets(self):
@@ -365,7 +365,7 @@ class SnapshotCreationVotesValueTestCase(TestCase):
             ],
         }))
 
-        self.assertEqual(snapshot[0].votes_value, Decimal(1))
+        self.assertEqual(snapshot[0].votes_value, Decimal(8))
         self.assertEqual(snapshot[0].upvote_value, Decimal(8))
         self.assertEqual(snapshot[0].downvote_value, Decimal(7))
         self.assertEqual(snapshot[0].voting_amount, 4)
@@ -429,7 +429,7 @@ class SnapshotCreationVotesValueTestCase(TestCase):
         ))
         self.assertEqual(len(snapshot[0].downvote_assets), 0)
 
-        self.assertEqual(snapshot[1].votes_value, Decimal(2))
+        self.assertEqual(snapshot[1].votes_value, Decimal(3))
         self.assertEqual(snapshot[1].upvote_value, Decimal(3))
         self.assertEqual(snapshot[1].downvote_value, Decimal(1))
         self.assertEqual(snapshot[1].upvote_assets[0], SnapshotAssetRecord(

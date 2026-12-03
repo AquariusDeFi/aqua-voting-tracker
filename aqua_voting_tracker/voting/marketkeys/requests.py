@@ -21,7 +21,7 @@ class ApiMarketKeysProvider(BaseMarketKeysProvider):
         page_endpoint = self.get_api_endpoint() + f'?limit={self.chunk_size}'
 
         while page_endpoint:
-            response = requests.get(page_endpoint)
+            response = requests.get(page_endpoint, timeout=(5, 30))
             response.raise_for_status()
 
             data = response.json()
@@ -41,7 +41,7 @@ class ApiMarketKeysProvider(BaseMarketKeysProvider):
 
             response = requests.get(api_endpoint, params=[
                 ('account_id', account_id) for account_id in chunk
-            ])
+            ], timeout=(5, 30))
             response.raise_for_status()
 
             for market_key in response.json()['results']:

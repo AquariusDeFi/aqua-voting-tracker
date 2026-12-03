@@ -139,3 +139,49 @@ class VotingSnapshotAsset(models.Model):
 
     def __str__(self):
         return f'{self.snapshot} - {self.asset}'
+
+
+class ContractVoteFeed(models.Model):
+    network = models.CharField(max_length=64)
+    contract = models.CharField(max_length=56)
+    last_ledger = models.PositiveBigIntegerField(default=0)
+    last_cursor = models.PositiveBigIntegerField(default=0)
+    registry_ready = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = [('network', 'contract')]
+
+
+class ContractVoteClose(models.Model):
+    feed = models.ForeignKey(ContractVoteFeed, on_delete=models.CASCADE)
+    sequence = models.PositiveBigIntegerField()
+    closed_at = models.PositiveBigIntegerField()
+    ledger_hash = models.CharField(max_length=64)
+
+    class Meta:
+        unique_together = [('feed', 'sequence')]
+        indexes = [models.Index(fields=['feed', 'closed_at'])]
+
+
+class ContractVoteRevision(models.Model):
+    feed = models.ForeignKey(ContractVoteFeed, on_delete=models.CASCADE)
+    cursor = models.PositiveBigIntegerField()
+    ledger = models.PositiveBigIntegerField()
+    voter = models.CharField(max_length=56)
+    lane = models.CharField(max_length=8)
+    votes = models.JSONField()
+    curve = models.JSONField(null=True)
+
+    class Meta:
+        unique_together = [('feed', 'cursor'), ('feed', 'voter', 'lane', 'ledger')]
+
+
+class ContractMarketRegistration(models.Model):
+    feed = models.ForeignKey(ContractVoteFeed, on_delete=models.CASCADE)
+    first_asset = models.CharField(max_length=56)
+    second_asset = models.CharField(max_length=56)
+    market_key = models.CharField(max_length=56)
+    registered_at = models.PositiveBigIntegerField()
+
+    class Meta:
+        unique_together = [('feed', 'first_asset', 'second_asset'), ('feed', 'market_key')]

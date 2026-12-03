@@ -18,6 +18,10 @@ app.conf.timezone = 'UTC'
 
 @app.on_after_finalize.connect
 def setup_periodic_tasks(sender, **kwargs):
+    if settings.CONTRACT_VOTES_URL:
+        app.conf.beat_schedule['sync-contract-votes'] = {
+            'task': 'aqua_voting_tracker.voting.tasks.task_sync_contract_votes', 'schedule': 60.0,
+        }
     app.conf.beat_schedule.update({
         'aqua_voting_tracker.voting.tasks.task_load_new_claimable_balances': {
             'task': 'aqua_voting_tracker.voting.tasks.task_load_new_claimable_balances',

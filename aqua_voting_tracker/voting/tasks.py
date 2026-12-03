@@ -2,6 +2,7 @@ import asyncio
 import logging
 import sys
 from asyncio import Semaphore
+from datetime import datetime
 from typing import Iterable, List
 
 from django.conf import settings
@@ -15,6 +16,7 @@ from stellar_sdk.exceptions import NotFoundError
 
 from aqua_voting_tracker.taskapp import app as celery_app
 from aqua_voting_tracker.utils.stellar.requests import load_all_records
+from aqua_voting_tracker.voting.contract_votes import VotesUnavailable, market_mapping, sync_windows
 from aqua_voting_tracker.voting.exceptions import VoteParsingError
 from aqua_voting_tracker.voting.marketkeys import get_marketkeys_provider
 from aqua_voting_tracker.voting.models import Vote
@@ -123,14 +125,18 @@ def task_update_claim_back_time():
         cache.set(CLAIM_BACK_CURSOR_CACHE_KEY, votes[-1].id, None)
 
 
-@celery_app.task(ignore_result=True)
-def task_create_voting_snapshot():
-    now = timezone.now()
-    timestamp = now.replace(minute=now.minute // 5 * 5, second=0, microsecond=0) - timezone.timedelta(minutes=5)
-
-    SnapshotCreationUseCase(
-        get_marketkeys_provider(),
-    ).create_snapshot(timestamp)
+@celery_app.task(bind=True, ignore_result=True, max_retries=None)
+def task_create_voting_snapshot(self, snapshot_at=None):
+    if snapshot_at is None:
+        now = timezone.now()
+        timestamp = now.replace(minute=now.minute // 5 * 5, second=0, microsecond=0) - timezone.timedelta(minutes=5)
+    else:
+        timestamp = datetime.fromtimestamp(snapshot_at, tz=timezone.utc)
+    try:
+        SnapshotCreationUseCase(get_marketkeys_provider()).create_snapshot(timestamp)
+    except VotesUnavailable as error:
+        # Keep the original snapshot instant while the background index catches up.
+        raise self.retry(args=(int(timestamp.timestamp()),), countdown=60, exc=error)
 
 
 @celery_app.task(ignore_result=True)
@@ -158,3 +164,9 @@ def task_parse_close_claimable_balance_effects(effects: List[dict]):
     closed_at = date_parse(close_effect['created_at'])
 
     Vote.objects.filter(balance_id=balance_id).update(claimed_back_at=closed_at)
+
+
+@celery_app.task(ignore_result=True)
+def task_sync_contract_votes():
+    if settings.CONTRACT_VOTES_URL:
+        sync_windows(market_mapping(get_marketkeys_provider()))
