@@ -2,8 +2,9 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import IntegrityError, connections
-from django.test import TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from asgiref.sync import sync_to_async
@@ -17,6 +18,8 @@ from aqua_voting_tracker.voting.tasks import (
     CLAIM_BACK_CURSOR_CACHE_KEY,
     CLAIMABLE_BALANCES_CURSOR_CACHE_KEY,
     task_load_new_claimable_balances,
+    task_parse_close_claimable_balance_effects,
+    task_parse_create_claimable_balance_effects,
     task_update_claim_back_time,
 )
 from aqua_voting_tracker.voting.tests.factories import VoteFactory
@@ -193,3 +196,81 @@ class UpdateClaimBackTimeTests(TransactionTestCase):
         self.assertIsNone(empty_history_vote.claimed_back_at)
         self.assertEqual(claimed_vote.claimed_back_at, date_parse('2022-06-07T10:00:00Z'))
         cache.delete.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY)
+
+
+@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+class VoteClosedBeforeCreationTests(TestCase):
+    balance_id = '00000000' + 'a' * 64
+    voting_account = 'G' + 'V' * 55
+    market_key = 'G' + 'M' * 55
+    closed_at = '2021-12-06T18:20:00Z'
+
+    def tearDown(self):
+        cache.clear()
+        super().tearDown()
+
+    def _create_effects(self):
+        asset = settings.VOTING_ASSETS[0]
+        common = {
+            'created_at': '2021-12-06T18:15:25Z',
+            'asset': asset,
+            'balance_id': self.balance_id,
+            'amount': '5.0000000',
+        }
+        return [
+            {**common, 'type': 'claimable_balance_created', 'account': self.voting_account},
+            {**common, 'type': 'claimable_balance_claimant_created', 'account': self.market_key,
+             'predicate': {'not': {'unconditional': True}}},
+            {**common, 'type': 'claimable_balance_claimant_created', 'account': self.voting_account,
+             'predicate': {'not': {'abs_before': '2022-06-06T18:15:25Z'}}},
+        ]
+
+    def _close_effects(self):
+        return [
+            {
+                'type': 'claimable_balance_claimed',
+                'account': self.voting_account,
+                'balance_id': self.balance_id,
+                'created_at': self.closed_at,
+            },
+        ]
+
+    def _claimable_balance(self):
+        claimable_balance = LoadNewClaimableBalancesTests._claimable_balance(1)
+        claimable_balance['id'] = self.balance_id
+        return claimable_balance
+
+    def test_effects_vote_created_after_close_is_closed(self):
+        task_parse_close_claimable_balance_effects.run(self._close_effects())
+        task_parse_create_claimable_balance_effects.run(self._create_effects())
+
+        vote = Vote.objects.get(balance_id=self.balance_id)
+        self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))
+        self.assertFalse(Vote.objects.filter_exist_at(timezone.now()).exists())
+
+    def test_effects_vote_created_before_close_is_closed(self):
+        task_parse_create_claimable_balance_effects.run(self._create_effects())
+        task_parse_close_claimable_balance_effects.run(self._close_effects())
+
+        vote = Vote.objects.get(balance_id=self.balance_id)
+        self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))
+
+    def test_effects_vote_without_close_stays_open(self):
+        task_parse_create_claimable_balance_effects.run(self._create_effects())
+
+        vote = Vote.objects.get(balance_id=self.balance_id)
+        self.assertIsNone(vote.claimed_back_at)
+
+    @patch('aqua_voting_tracker.voting.tasks.Server')
+    @patch('aqua_voting_tracker.voting.tasks.load_all_records')
+    def test_polled_vote_closed_while_loading_is_closed(self, load_all_records, _server):
+        def records_closed_while_loading():
+            yield self._claimable_balance()
+            task_parse_close_claimable_balance_effects.run(self._close_effects())
+
+        load_all_records.return_value = records_closed_while_loading()
+
+        task_load_new_claimable_balances.run()
+
+        vote = Vote.objects.get(balance_id=self.balance_id)
+        self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))

@@ -34,6 +34,19 @@ CLAIM_BACK_BUNCH_LIMIT = 250
 CLAIM_BACK_REQUEST_TIMEOUT = 60
 CLAIM_BACK_SEMAPHORE = 30
 
+CLOSED_BALANCE_CACHE_KEY = 'aqua_voting_tracker.voting.CLOSED_BALANCE.{balance_id}'
+CLOSED_BALANCE_CACHE_TIMEOUT = 24 * 60 * 60
+
+
+def _close_votes_closed_before_creation(balance_ids: List[str]):
+    """
+    Set the close time recorded by task_parse_close_claimable_balance_effects on vote rows that were inserted
+    after its update. Must run after the rows are committed.
+    """
+    cache_keys = {CLOSED_BALANCE_CACHE_KEY.format(balance_id=balance_id): balance_id for balance_id in balance_ids}
+    for cache_key, closed_at in cache.get_many(cache_keys.keys()).items():
+        Vote.objects.filter(balance_id=cache_keys[cache_key]).update(claimed_back_at=closed_at)
+
 
 def _parse_vote(claimable_balance: dict):
     try:
@@ -69,6 +82,7 @@ def task_load_new_claimable_balances():
     # The unique balance_id is the replay/overlap arbiter. Persist the page
     # before publishing its cursor so cache failures cause a harmless replay.
     Vote.objects.bulk_create(new_votes, ignore_conflicts=True)
+    _close_votes_closed_before_creation([vote.balance_id for vote in new_votes])
 
     if last_claimable_balance:
         cache.set(CLAIMABLE_BALANCES_CURSOR_CACHE_KEY,
@@ -143,6 +157,7 @@ def task_parse_create_claimable_balance_effects(effects: List[dict]):
 
     if not Vote.objects.filter(balance_id=vote.balance_id).exists():
         vote.save()
+        _close_votes_closed_before_creation([vote.balance_id])
     else:
         logger.warning('Claimable balance duplicate: %s', vote.balance_id)
 
@@ -157,4 +172,7 @@ def task_parse_close_claimable_balance_effects(effects: List[dict]):
     balance_id = close_effect['balance_id']
     closed_at = date_parse(close_effect['created_at'])
 
+    # The close time is recorded before the update, so a vote row that the update does not see yet
+    # is inserted later and picks it up in _close_votes_closed_before_creation.
+    cache.set(CLOSED_BALANCE_CACHE_KEY.format(balance_id=balance_id), closed_at, CLOSED_BALANCE_CACHE_TIMEOUT)
     Vote.objects.filter(balance_id=balance_id).update(claimed_back_at=closed_at)
