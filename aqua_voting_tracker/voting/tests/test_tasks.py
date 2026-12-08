@@ -315,3 +315,14 @@ class VoteClosedBeforeCreationTests(TestCase):
 
         vote = Vote.objects.get(balance_id=self.balance_id)
         self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))
+
+    @patch('aqua_voting_tracker.voting.tasks.cache')
+    def test_close_updates_vote_when_cache_write_fails(self, task_cache):
+        task_parse_create_claimable_balance_effects.run(self._create_effects())
+        task_cache.set.side_effect = RuntimeError('cache unavailable')
+
+        with self.assertRaisesRegex(RuntimeError, 'cache unavailable'):
+            task_parse_close_claimable_balance_effects.run(self._close_effects())
+
+        vote = Vote.objects.get(balance_id=self.balance_id)
+        self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))

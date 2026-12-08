@@ -179,5 +179,8 @@ def task_parse_close_claimable_balance_effects(effects: List[dict]):
 
     # The close time is recorded before the update, so a vote row that the update does not see yet
     # is inserted later and picks it up in _close_votes_closed_before_creation.
-    cache.set(CLOSED_BALANCE_CACHE_KEY.format(balance_id=balance_id), closed_at, CLOSED_BALANCE_CACHE_TIMEOUT)
-    Vote.objects.filter(balance_id=balance_id).update(claimed_back_at=closed_at)
+    # The update runs also when the cache write fails; the error is raised after it.
+    try:
+        cache.set(CLOSED_BALANCE_CACHE_KEY.format(balance_id=balance_id), closed_at, CLOSED_BALANCE_CACHE_TIMEOUT)
+    finally:
+        Vote.objects.filter(balance_id=balance_id).update(claimed_back_at=closed_at)
