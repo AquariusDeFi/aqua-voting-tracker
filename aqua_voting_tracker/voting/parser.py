@@ -67,7 +67,7 @@ def parse_claimable_balance(claimable_balance: dict) -> Vote:
 
     try:
         balance_created_at = date_parse(balance_created_at)
-    except ValueError:
+    except (TypeError, ValueError):
         raise VoteParsingError('Invalid date format.')
 
     return Vote(

@@ -81,6 +81,25 @@ class LoadNewClaimableBalancesTests(TransactionTestCase):
     @patch('aqua_voting_tracker.voting.tasks.Server')
     @patch('aqua_voting_tracker.voting.tasks.load_all_records')
     @patch('aqua_voting_tracker.voting.tasks.cache')
+    def test_balance_without_last_modified_time_is_skipped(self, cache, load_all_records, _server):
+        without_time = self._claimable_balance(1)
+        without_time['last_modified_time'] = None
+        new_vote = self._claimable_balance(2)
+        cache.get.return_value = 'cursor-before-page'
+        load_all_records.return_value = [without_time, new_vote]
+
+        task_load_new_claimable_balances.run()
+
+        self.assertEqual(list(Vote.objects.values_list('balance_id', flat=True)), [new_vote['id']])
+        cache.set.assert_called_once_with(
+            CLAIMABLE_BALANCES_CURSOR_CACHE_KEY,
+            new_vote['paging_token'],
+            None,
+        )
+
+    @patch('aqua_voting_tracker.voting.tasks.Server')
+    @patch('aqua_voting_tracker.voting.tasks.load_all_records')
+    @patch('aqua_voting_tracker.voting.tasks.cache')
     def test_database_failure_propagates_without_advancing_cursor(self, cache, load_all_records, _server):
         invalid_vote = self._claimable_balance(1)
         invalid_vote['sponsor'] = settings.VOTING_BALANCES_DISTRIBUTOR
