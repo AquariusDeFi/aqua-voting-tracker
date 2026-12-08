@@ -17,6 +17,7 @@ from aqua_voting_tracker.voting.parser import parse_claimable_balance
 from aqua_voting_tracker.voting.tasks import (
     CLAIM_BACK_CURSOR_CACHE_KEY,
     CLAIMABLE_BALANCES_CURSOR_CACHE_KEY,
+    CLOSED_BALANCE_CACHE_KEY,
     task_load_new_claimable_balances,
     task_parse_close_claimable_balance_effects,
     task_parse_create_claimable_balance_effects,
@@ -323,6 +324,15 @@ class VoteClosedBeforeCreationTests(TestCase):
 
         with self.assertRaisesRegex(RuntimeError, 'cache unavailable'):
             task_parse_close_claimable_balance_effects.run(self._close_effects())
+
+        vote = Vote.objects.get(balance_id=self.balance_id)
+        self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))
+
+    def test_repeated_create_closes_existing_vote_with_recorded_close(self):
+        task_parse_create_claimable_balance_effects.run(self._create_effects())
+        cache.set(CLOSED_BALANCE_CACHE_KEY.format(balance_id=self.balance_id), date_parse(self.closed_at))
+
+        task_parse_create_claimable_balance_effects.run(self._create_effects())
 
         vote = Vote.objects.get(balance_id=self.balance_id)
         self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))

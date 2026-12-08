@@ -162,9 +162,10 @@ def task_parse_create_claimable_balance_effects(effects: List[dict]):
 
     if not Vote.objects.filter(balance_id=vote.balance_id).exists():
         vote.save()
-        _close_votes_closed_before_creation([vote.balance_id])
     else:
         logger.warning('Claimable balance duplicate: %s', vote.balance_id)
+
+    _close_votes_closed_before_creation([vote.balance_id])
 
 
 @celery_app.task(ignore_result=True)
