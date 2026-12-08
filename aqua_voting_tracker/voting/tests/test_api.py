@@ -5,6 +5,7 @@ from django.db import connection
 from django.test import TestCase
 from django.utils import timezone
 
+from aqua_voting_tracker.voting.api import VotingAccountStatsView
 from aqua_voting_tracker.voting.models import Vote, VotingSnapshot, VotingSnapshotAsset
 from aqua_voting_tracker.voting.tests.factories import VoteFactory
 
@@ -300,7 +301,7 @@ class MarketKeyVotesTestCase(TestCase):
         VoteFactory(market_key=self.market_key, voting_account='G' + 'A' * 55, amount=Decimal('2'),
                     locked_at=now - timezone.timedelta(days=2), locked_until=now + timezone.timedelta(days=2))
 
-        response = self.client.get(self._url('?xtimestamp=5'))
+        response = self.client.get(self._url(), {'from_' + VotingAccountStatsView.timestamp_param: '1'})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['count'], 1)

@@ -293,8 +293,8 @@ class ParseClaimBackPredicateTests(TestCase):
 
     def test_relative_claim_back_predicate_is_rejected(self):
         with self.assertRaisesRegex(VoteParsingError, 'Invalid predicate.'):
-            parse_claimable_balance(self._claimable_balance({'not': {'rel_before': '100000000000000'}}))
+            parse_claimable_balance(self._claimable_balance({'not': {'rel_before': '3600'}}))
 
     def test_relative_claim_back_predicate_is_rejected_from_effects(self):
         with self.assertRaisesRegex(VoteParsingError, 'Invalid predicate.'):
-            parse_claimable_balance_from_effects(self._effects({'not': {'rel_before': '100000000000000'}}))
+            parse_claimable_balance_from_effects(self._effects({'not': {'rel_before': '3600'}}))
