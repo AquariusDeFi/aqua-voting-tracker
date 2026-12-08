@@ -239,6 +239,29 @@ class UpdateClaimBackTimeTests(TransactionTestCase):
         self.assertEqual(claimed_vote.claimed_back_at, date_parse('2022-06-07T10:00:00Z'))
         cache.delete.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY)
 
+    @patch('aqua_voting_tracker.voting.tasks.ServerAsync')
+    @patch('aqua_voting_tracker.voting.tasks.cache')
+    def test_failed_requests_are_logged_once_per_bunch_as_error(self, cache, server_async):
+        locked_until = timezone.now() - timezone.timedelta(days=1)
+        failed_votes = [VoteFactory(locked_until=locked_until) for _ in range(2)]
+        claimed_vote = VoteFactory(locked_until=locked_until)
+        cache.get.return_value = None
+        server_async.return_value.__aenter__.return_value = self._horizon({
+            failed_votes[0].balance_id: ConnectionError('Connection timeout.'),
+            failed_votes[1].balance_id: ConnectionError('Connection timeout.'),
+            claimed_vote.balance_id: {'_embedded': {'records': [
+                {'type': 'claim_claimable_balance', 'created_at': '2022-06-07T10:00:00Z'},
+            ]}},
+        })
+
+        with self.assertLogs(level='ERROR') as logs:
+            task_update_claim_back_time.run()
+
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn('2 of 3', logs.records[0].getMessage())
+        self.assertIsInstance(logs.records[0].exc_info[1], ConnectionError)
+        cache.delete.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY)
+
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
 class VoteClosedBeforeCreationTests(TestCase):

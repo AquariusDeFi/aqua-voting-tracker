@@ -120,9 +120,9 @@ async def _bunch_update_claim_back_time(votes: List[Vote]):
                                          for vote in votes], return_exceptions=True)
 
     # A vote that failed here is checked again on the next pass over the votes.
-    for vote, result in zip(votes, results):
-        if isinstance(result, BaseException):
-            logger.warning('Claim back time update failed: %s', vote.balance_id, exc_info=result)
+    errors = [result for result in results if isinstance(result, BaseException)]
+    if errors:
+        logger.error('Claim back time update failed for %s of %s votes.', len(errors), len(votes), exc_info=errors[0])
 
 
 @celery_app.task(ignore_result=True)
