@@ -308,3 +308,15 @@ class MarketKeyVotesTestCase(TestCase):
         response = self.client.get(self._url('?timestamp=100000000000000000'))
 
         self.assertEqual(response.status_code, 400)
+
+    def test_timestamp_without_value_uses_current_time(self):
+        now = timezone.now()
+        VoteFactory(market_key=self.market_key, voting_account='G' + 'A' * 55, amount=Decimal('2'),
+                    locked_at=now - timezone.timedelta(days=2), locked_until=now + timezone.timedelta(days=2))
+
+        for query in ('?timestamp', '?timestamp='):
+            with self.subTest(query=query):
+                response = self.client.get(self._url(query))
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()['count'], 1)

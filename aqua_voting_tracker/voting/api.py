@@ -96,7 +96,7 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         Insert current timestamp into query params. It needed to avoid timestamp shifting at pagination.
         """
         query_string = self.request._request.META.get('QUERY_STRING')
-        if self.timestamp_param in self.request.query_params:
+        if self.request.query_params.get(self.timestamp_param):
             return
 
         now = int(timezone.now().timestamp())
