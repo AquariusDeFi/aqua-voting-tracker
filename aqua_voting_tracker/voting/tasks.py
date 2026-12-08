@@ -2,7 +2,7 @@ import asyncio
 import logging
 import sys
 from asyncio import Semaphore
-from typing import Iterable, List
+from typing import List
 
 from django.conf import settings
 from django.core.cache import cache
@@ -112,12 +112,17 @@ async def _update_claim_back_time(vote: Vote, *, server: ServerAsync, semaphore:
     await sync_to_async(vote.save)()
 
 
-async def _bunch_update_claim_back_time(votes: Iterable[Vote]):
+async def _bunch_update_claim_back_time(votes: List[Vote]):
     semaphore = Semaphore(CLAIM_BACK_SEMAPHORE)
     client = AiohttpClient(request_timeout=CLAIM_BACK_REQUEST_TIMEOUT)
     async with ServerAsync(settings.HORIZON_URL, client=client) as server:
-        await asyncio.gather(*[_update_claim_back_time(vote, server=server, semaphore=semaphore)
-                               for vote in votes])
+        results = await asyncio.gather(*[_update_claim_back_time(vote, server=server, semaphore=semaphore)
+                                         for vote in votes], return_exceptions=True)
+
+    # A vote that failed here is checked again on the next pass over the votes.
+    for vote, result in zip(votes, results):
+        if isinstance(result, BaseException):
+            logger.warning('Claim back time update failed: %s', vote.balance_id, exc_info=result)
 
 
 @celery_app.task(ignore_result=True)

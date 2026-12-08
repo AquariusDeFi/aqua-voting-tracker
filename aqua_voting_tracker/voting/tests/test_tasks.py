@@ -10,7 +10,7 @@ from django.utils import timezone
 from asgiref.sync import sync_to_async
 from dateutil.parser import parse as date_parse
 from stellar_sdk.client.response import Response
-from stellar_sdk.exceptions import NotFoundError
+from stellar_sdk.exceptions import ConnectionError, NotFoundError
 
 from aqua_voting_tracker.voting.models import Vote
 from aqua_voting_tracker.voting.parser import parse_claimable_balance
@@ -194,6 +194,28 @@ class UpdateClaimBackTimeTests(TransactionTestCase):
             vote.refresh_from_db()
         self.assertIsNone(not_found_vote.claimed_back_at)
         self.assertIsNone(empty_history_vote.claimed_back_at)
+        self.assertEqual(claimed_vote.claimed_back_at, date_parse('2022-06-07T10:00:00Z'))
+        cache.delete.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY)
+
+    @patch('aqua_voting_tracker.voting.tasks.ServerAsync')
+    @patch('aqua_voting_tracker.voting.tasks.cache')
+    def test_failed_request_does_not_block_bunch(self, cache, server_async):
+        locked_until = timezone.now() - timezone.timedelta(days=1)
+        failed_vote = VoteFactory(locked_until=locked_until)
+        claimed_vote = VoteFactory(locked_until=locked_until)
+        cache.get.return_value = None
+        server_async.return_value.__aenter__.return_value = self._horizon({
+            failed_vote.balance_id: ConnectionError('Connection timeout.'),
+            claimed_vote.balance_id: {'_embedded': {'records': [
+                {'type': 'claim_claimable_balance', 'created_at': '2022-06-07T10:00:00Z'},
+            ]}},
+        })
+
+        task_update_claim_back_time.run()
+
+        failed_vote.refresh_from_db()
+        claimed_vote.refresh_from_db()
+        self.assertIsNone(failed_vote.claimed_back_at)
         self.assertEqual(claimed_vote.claimed_back_at, date_parse('2022-06-07T10:00:00Z'))
         cache.delete.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY)
 
