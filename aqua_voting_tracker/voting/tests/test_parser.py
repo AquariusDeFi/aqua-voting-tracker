@@ -2,6 +2,9 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from unittest import TestCase
 
+from django.conf import settings
+
+from aqua_voting_tracker.voting.exceptions import VoteParsingError
 from aqua_voting_tracker.voting.parser import parse_claimable_balance, parse_claimable_balance_from_effects
 
 
@@ -253,3 +256,45 @@ class ParseClaimableBalanceEffectTests(TestCase):
         self.assertEqual(vote.asset, 'TEST2:GBY6X4AJJEXS536TRURTET5AXETIQFICOM6LTTIIUF7G77F6FSVGZAIO')
         self.assertEqual(vote.locked_at, datetime(2021, 12, 6, 18, 15, 25, tzinfo=timezone.utc))
         self.assertEqual(vote.locked_until, datetime(2022, 6, 6, 18, 15, 25, tzinfo=timezone.utc))
+
+
+class ParseClaimBackPredicateTests(TestCase):
+    balance_id = '00000000' + 'a' * 64
+    voting_account = 'G' + 'V' * 55
+    market_key = 'G' + 'M' * 55
+
+    def _claimable_balance(self, claim_back_predicate):
+        return {
+            'id': self.balance_id,
+            'asset': settings.VOTING_ASSETS[0],
+            'amount': '5.0000000',
+            'sponsor': self.voting_account,
+            'last_modified_time': '2021-12-06T18:15:25Z',
+            'claimants': [
+                {'destination': self.market_key, 'predicate': {'not': {'unconditional': True}}},
+                {'destination': self.voting_account, 'predicate': claim_back_predicate},
+            ],
+        }
+
+    def _effects(self, claim_back_predicate):
+        common = {
+            'created_at': '2021-12-06T18:15:25Z',
+            'asset': settings.VOTING_ASSETS[0],
+            'balance_id': self.balance_id,
+            'amount': '5.0000000',
+        }
+        return [
+            {**common, 'type': 'claimable_balance_created', 'account': self.voting_account},
+            {**common, 'type': 'claimable_balance_claimant_created', 'account': self.market_key,
+             'predicate': {'not': {'unconditional': True}}},
+            {**common, 'type': 'claimable_balance_claimant_created', 'account': self.voting_account,
+             'predicate': claim_back_predicate},
+        ]
+
+    def test_relative_claim_back_predicate_is_rejected(self):
+        with self.assertRaisesRegex(VoteParsingError, 'Invalid predicate.'):
+            parse_claimable_balance(self._claimable_balance({'not': {'rel_before': '100000000000000'}}))
+
+    def test_relative_claim_back_predicate_is_rejected_from_effects(self):
+        with self.assertRaisesRegex(VoteParsingError, 'Invalid predicate.'):
+            parse_claimable_balance_from_effects(self._effects({'not': {'rel_before': '100000000000000'}}))

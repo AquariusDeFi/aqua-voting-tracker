@@ -1,6 +1,6 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
-from typing import List, Union
+from typing import List, Optional
 
 from django.conf import settings
 
@@ -18,17 +18,13 @@ def is_locked_predicate(predicate: dict) -> bool:
     }
 
 
-def parse_claim_after_predicate(predicate: dict) -> Union[datetime, timedelta, None]:
+def parse_claim_after_predicate(predicate: dict) -> Optional[datetime]:
     abs_after = predicate.get('not', {}).get('abs_before', None)
     if abs_after:
         try:
             return date_parse(abs_after)
         except ValueError:
             raise VoteParsingError('Invalid date format.')
-
-    rel_after = predicate.get('not', {}).get('rel_before', None)
-    if rel_after:
-        return timedelta(seconds=int(rel_after))
 
     return None
 
@@ -41,7 +37,7 @@ def parse_asset(claimable_balance: dict) -> str:
     return asset
 
 
-def parse_claimants(claimable_balance: dict) -> (str, str, Union[datetime, timedelta]):
+def parse_claimants(claimable_balance: dict) -> (str, str, datetime):
     sponsor = claimable_balance['sponsor']
     claimants = claimable_balance['claimants']
     if len(claimants) != 2:
@@ -74,9 +70,6 @@ def parse_claimable_balance(claimable_balance: dict) -> Vote:
     except ValueError:
         raise VoteParsingError('Invalid date format.')
 
-    if isinstance(locked_until, timedelta):
-        locked_until = balance_created_at + locked_until
-
     return Vote(
         balance_id=balance_id,
         voting_account=voting_key,
@@ -106,10 +99,6 @@ def parse_claim_back_claimant_created_effect(effect: dict) -> (str, datetime):
     balance_locked_until = parse_claim_after_predicate(effect['predicate'])
     if not balance_locked_until:
         raise VoteParsingError('Invalid predicate.')
-
-    if isinstance(balance_locked_until, timedelta):
-        created_at = date_parse(effect['created_at'])
-        balance_locked_until = created_at + balance_locked_until
 
     return account, balance_locked_until
 
