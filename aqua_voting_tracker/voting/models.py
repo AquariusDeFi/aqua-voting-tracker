@@ -46,6 +46,11 @@ class Vote(models.Model):
 
     objects = VoteQuerySet.as_manager()
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['market_key', 'claimed_back_at'], name='voting_vote_market_claimed_idx'),
+        ]
+
     def __str__(self):
         return f'{self.market_key} - {self.amount}'
 

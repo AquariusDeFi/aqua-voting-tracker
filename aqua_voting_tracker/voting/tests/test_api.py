@@ -1,9 +1,11 @@
 from decimal import Decimal
 
+from django.db import connection
 from django.test import TestCase
 from django.utils import timezone
 
-from aqua_voting_tracker.voting.models import VotingSnapshot, VotingSnapshotAsset
+from aqua_voting_tracker.voting.models import Vote, VotingSnapshot, VotingSnapshotAsset
+from aqua_voting_tracker.voting.tests.factories import VoteFactory
 
 
 AST = VotingSnapshotAsset.Direction
@@ -253,3 +255,41 @@ class WhitelistedFilterTestCase(TestCase):
         self.assertEqual(data['count'], 1)
         self.assertEqual(data['results'][0]['market_key'], mk_whitelisted)
         self.assertTrue(data['results'][0]['whitelisted_for_rewards'])
+
+
+class MarketKeyVotesTestCase(TestCase):
+    market_key = 'G' + 'M' * 55
+
+    def _url(self, query=''):
+        return f'/api/market-keys/{self.market_key}/votes/{query}'
+
+    def test_vote_table_has_market_key_claimed_back_at_index(self):
+        with connection.cursor() as cursor:
+            constraints = connection.introspection.get_constraints(cursor, Vote._meta.db_table)
+
+        self.assertTrue(any(
+            constraint['index'] and constraint['columns'] == ['market_key', 'claimed_back_at']
+            for constraint in constraints.values()
+        ))
+
+    def test_votes_by_account_at_timestamp(self):
+        now = timezone.now()
+        VoteFactory(market_key=self.market_key, voting_account='G' + 'A' * 55, amount=Decimal('2'),
+                    locked_at=now - timezone.timedelta(days=2), locked_until=now + timezone.timedelta(days=2))
+        VoteFactory(market_key=self.market_key, voting_account='G' + 'A' * 55, amount=Decimal('3'),
+                    locked_at=now - timezone.timedelta(days=2), locked_until=now + timezone.timedelta(days=2))
+        VoteFactory(market_key=self.market_key, voting_account='G' + 'B' * 55, amount=Decimal('5'),
+                    locked_at=now - timezone.timedelta(days=2), locked_until=now + timezone.timedelta(days=2),
+                    claimed_back_at=now - timezone.timedelta(days=1))
+        VoteFactory(voting_account='G' + 'C' * 55, amount=Decimal('7'),
+                    locked_at=now - timezone.timedelta(days=2), locked_until=now + timezone.timedelta(days=2))
+
+        response = self.client.get(self._url(f'?timestamp={int(now.timestamp())}&limit=200'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            'count': 1,
+            'next': None,
+            'previous': None,
+            'results': [{'voting_account': 'G' + 'A' * 55, 'votes_value': '5.0000000'}],
+        })
