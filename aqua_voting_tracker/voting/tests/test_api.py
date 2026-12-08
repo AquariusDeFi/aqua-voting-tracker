@@ -1,4 +1,5 @@
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.db import connection
 from django.test import TestCase
@@ -304,10 +305,16 @@ class MarketKeyVotesTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['count'], 1)
 
-    def test_timestamp_out_of_platform_range_is_bad_request(self):
-        response = self.client.get(self._url('?timestamp=100000000000000000'))
+    def test_timestamp_out_of_supported_range_is_bad_request(self):
+        # The exception raised for a timestamp outside the supported range depends on the platform.
+        for error in (ValueError, OverflowError, OSError):
+            with self.subTest(error=error.__name__):
+                with patch('aqua_voting_tracker.voting.api.datetime') as datetime_mock:
+                    datetime_mock.utcfromtimestamp.side_effect = error()
 
-        self.assertEqual(response.status_code, 400)
+                    response = self.client.get(self._url(), {'timestamp': '1'})
+
+                self.assertEqual(response.status_code, 400)
 
     def test_timestamp_without_value_uses_current_time(self):
         now = timezone.now()
