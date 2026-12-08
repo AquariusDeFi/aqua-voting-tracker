@@ -293,3 +293,18 @@ class MarketKeyVotesTestCase(TestCase):
             'previous': None,
             'results': [{'voting_account': 'G' + 'A' * 55, 'votes_value': '5.0000000'}],
         })
+
+    def test_other_parameter_ending_with_timestamp_uses_current_time(self):
+        now = timezone.now()
+        VoteFactory(market_key=self.market_key, voting_account='G' + 'A' * 55, amount=Decimal('2'),
+                    locked_at=now - timezone.timedelta(days=2), locked_until=now + timezone.timedelta(days=2))
+
+        response = self.client.get(self._url('?xtimestamp=5'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['count'], 1)
+
+    def test_timestamp_out_of_platform_range_is_bad_request(self):
+        response = self.client.get(self._url('?timestamp=100000000000000000'))
+
+        self.assertEqual(response.status_code, 400)
