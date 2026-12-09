@@ -34,9 +34,9 @@ class ApiMarketKeysProvider(BaseMarketKeysProvider):
             yield from records
 
     def get_multiple(self, account_ids: Iterable[str]) -> Iterator[dict]:
-        # Resolve markets by their (upvote) account_id only. The downvote second-pass that
-        # resolved votes paid into downvote wallets is removed — downvotes no longer count —
-        # and we no longer skip markets that lack a downvote wallet (so those are still ranked).
+        # Resolve markets by their (upvote) account_id only. Votes paid into downvote wallets are
+        # not resolved to a market here, and markets without a downvote wallet are returned like
+        # any other (so those are ranked too).
         api_endpoint = self.get_api_endpoint()
 
         for chunk in chunked(account_ids, self.chunk_size):

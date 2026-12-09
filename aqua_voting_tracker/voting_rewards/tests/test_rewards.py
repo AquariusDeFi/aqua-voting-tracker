@@ -84,7 +84,7 @@ class GetCurrentRewardTestCase(TestCase):
         # Cap-only, no redistribution: each market earns share * TOTAL_REWARDS
         # against the FULL denominator, clamped at the cap. The dispersed total
         # is <= TOTAL_REWARDS (short by the capped excess and any dropped share);
-        # it is no longer normalized back up to TOTAL_REWARDS.
+        # it is not normalized back up to TOTAL_REWARDS.
         self.assertLessEqual(total_reward, settings.TOTAL_REWARD_VALUE)
         self.assertTrue(all(reward.reward_value == reward.amm_reward_value + reward.sdex_reward_value
                             for reward in rewards))
