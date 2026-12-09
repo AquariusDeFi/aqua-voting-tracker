@@ -258,6 +258,26 @@ class WhitelistedFilterTestCase(TestCase):
         self.assertEqual(data['results'][0]['market_key'], mk_whitelisted)
         self.assertTrue(data['results'][0]['whitelisted_for_rewards'])
 
+    def test_multiget_market_key_with_nul_character_is_bad_request(self):
+        market_key = 'GBKNOWNKEYXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
+        self._make_snapshot(market_key, 10, timezone.now(), whitelisted_for_rewards=True)
+
+        for market_keys in (['\x00'], ['a\x00b'], [market_key, '\x00']):
+            with self.subTest(market_keys=market_keys):
+                response = self.client.get(MULTIGET_URL, {'market_key': market_keys})
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {'detail': 'Malformed request.'})
+
+    def test_multiget_unknown_market_key_returns_empty_result(self):
+        self._make_snapshot('GBKNOWNKEYXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX', 10, timezone.now(),
+                            whitelisted_for_rewards=True)
+
+        response = self.client.get(MULTIGET_URL, {'market_key': 'GBUNKNOWNKEYXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'count': 0, 'next': None, 'previous': None, 'results': []})
+
 
 class MarketKeyVotesTestCase(TestCase):
     market_key = 'G' + 'M' * 55
@@ -328,3 +348,21 @@ class MarketKeyVotesTestCase(TestCase):
 
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json()['count'], 1)
+
+    def test_market_key_with_nul_character_is_bad_request(self):
+        for market_key in ('%00', 'a%00b'):
+            with self.subTest(market_key=market_key):
+                response = self.client.get(f'/api/market-keys/{market_key}/votes/')
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {'detail': 'Malformed request.'})
+
+    def test_unknown_market_key_returns_empty_result(self):
+        now = timezone.now()
+        VoteFactory(market_key=self.market_key, voting_account='G' + 'A' * 55, amount=Decimal('2'),
+                    locked_at=now - timezone.timedelta(days=2), locked_until=now + timezone.timedelta(days=2))
+
+        response = self.client.get(f'/api/market-keys/{"G" + "U" * 55}/votes/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'count': 0, 'next': None, 'previous': None, 'results': []})
