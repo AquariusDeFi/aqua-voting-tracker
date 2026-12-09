@@ -10,6 +10,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from aqua_voting_tracker.utils.drf.filters import MultiGetFilterBackend
+from aqua_voting_tracker.utils.drf.validators import validate_no_nul_characters
 from aqua_voting_tracker.voting.models import Vote, VotingSnapshot
 from aqua_voting_tracker.voting.pagination import BaseVotingPagination, FakePagination
 from aqua_voting_tracker.voting.serializers import (
@@ -83,6 +84,7 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         except (ValueError, OverflowError, OSError):
             raise ParseError()
 
+        validate_no_nul_characters(self.kwargs.get('market_key', ''))
         return Vote.objects.filter(
             market_key=self.kwargs.get('market_key', ''),
         ).filter_exist_at(
