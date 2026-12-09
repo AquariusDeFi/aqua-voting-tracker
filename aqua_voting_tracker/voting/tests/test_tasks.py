@@ -101,6 +101,25 @@ class LoadNewClaimableBalancesTests(TransactionTestCase):
     @patch('aqua_voting_tracker.voting.tasks.Server')
     @patch('aqua_voting_tracker.voting.tasks.load_all_records')
     @patch('aqua_voting_tracker.voting.tasks.cache')
+    def test_balance_with_claim_back_date_out_of_range_is_skipped(self, cache, load_all_records, _server):
+        out_of_range = self._claimable_balance(1)
+        out_of_range['claimants'][1]['predicate']['not']['abs_before'] = '9999999999-12-31T23:59:59Z'
+        new_vote = self._claimable_balance(2)
+        cache.get.return_value = 'cursor-before-page'
+        load_all_records.return_value = [out_of_range, new_vote]
+
+        task_load_new_claimable_balances.run()
+
+        self.assertEqual(list(Vote.objects.values_list('balance_id', flat=True)), [new_vote['id']])
+        cache.set.assert_called_once_with(
+            CLAIMABLE_BALANCES_CURSOR_CACHE_KEY,
+            new_vote['paging_token'],
+            None,
+        )
+
+    @patch('aqua_voting_tracker.voting.tasks.Server')
+    @patch('aqua_voting_tracker.voting.tasks.load_all_records')
+    @patch('aqua_voting_tracker.voting.tasks.cache')
     def test_database_failure_propagates_without_advancing_cursor(self, cache, load_all_records, _server):
         invalid_vote = self._claimable_balance(1)
         invalid_vote['sponsor'] = settings.VOTING_BALANCES_DISTRIBUTOR
