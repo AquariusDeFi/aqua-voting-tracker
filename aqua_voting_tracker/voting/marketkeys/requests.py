@@ -8,6 +8,9 @@ from more_itertools import chunked
 from aqua_voting_tracker.voting.marketkeys.base import BaseMarketKeysProvider
 
 
+MARKET_KEYS_REQUEST_TIMEOUT = 60
+
+
 class ApiMarketKeysProvider(BaseMarketKeysProvider):
     chunk_size = 100
 
@@ -21,7 +24,7 @@ class ApiMarketKeysProvider(BaseMarketKeysProvider):
         page_endpoint = self.get_api_endpoint() + f'?limit={self.chunk_size}'
 
         while page_endpoint:
-            response = requests.get(page_endpoint)
+            response = requests.get(page_endpoint, timeout=MARKET_KEYS_REQUEST_TIMEOUT)
             response.raise_for_status()
 
             data = response.json()
@@ -41,7 +44,7 @@ class ApiMarketKeysProvider(BaseMarketKeysProvider):
 
             response = requests.get(api_endpoint, params=[
                 ('account_id', account_id) for account_id in chunk
-            ])
+            ], timeout=MARKET_KEYS_REQUEST_TIMEOUT)
             response.raise_for_status()
 
             for market_key in response.json()['results']:
