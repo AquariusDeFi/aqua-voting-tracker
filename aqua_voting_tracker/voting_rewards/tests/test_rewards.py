@@ -5,6 +5,9 @@ from unittest.mock import patch
 
 from django.conf import settings
 
+import requests
+
+from aqua_voting_tracker.voting_rewards.data import MARKET_PAIRS_REQUEST_TIMEOUT, get_market_pairs
 from aqua_voting_tracker.voting_rewards.services.rewards.base import MarketReward
 from aqua_voting_tracker.voting_rewards.services.rewards.v1 import RewardsV1Calculator
 
@@ -265,3 +268,22 @@ class GetCurrentRewardTestCase(TestCase):
         self.assertEqual(soroban.sdex_share, Decimal(0))
         self.assertEqual(soroban.amm_reward_value, soroban.reward_value)
         self.assertEqual(soroban.sdex_reward_value, 0)
+
+
+@patch('aqua_voting_tracker.voting_rewards.data.requests.get')
+class GetMarketPairsTestCase(TestCase):
+    market_keys = ['G' + 'M' * 55]
+
+    def test_request_has_timeout(self, requests_get):
+        requests_get.return_value.json.return_value = {'results': []}
+
+        get_market_pairs(self.market_keys)
+
+        self.assertEqual(requests_get.call_args.kwargs.get('timeout'), MARKET_PAIRS_REQUEST_TIMEOUT)
+
+    def test_error_status_is_raised(self, requests_get):
+        requests_get.return_value.raise_for_status.side_effect = requests.HTTPError('502 Server Error')
+        requests_get.return_value.json.return_value = {'detail': 'Bad gateway.'}
+
+        with self.assertRaises(requests.HTTPError):
+            get_market_pairs(self.market_keys)
