@@ -12,6 +12,7 @@ from dateutil.parser import parse as date_parse
 from stellar_sdk.client.response import Response
 from stellar_sdk.exceptions import ConnectionError, NotFoundError
 
+from aqua_voting_tracker.voting.loaders.effects import EffectsStream
 from aqua_voting_tracker.voting.models import Vote
 from aqua_voting_tracker.voting.parser import parse_claimable_balance
 from aqua_voting_tracker.voting.tasks import (
@@ -393,3 +394,41 @@ class VoteClosedBeforeCreationTests(TestCase):
 
         vote = Vote.objects.get(balance_id=self.balance_id)
         self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))
+
+
+class EffectsStreamCloseTests(TestCase):
+    balance_id = '00000000' + 'a' * 64
+
+    @staticmethod
+    def _stream():
+        # The constructor registers Prometheus metrics, which can be registered only once per process.
+        stream = EffectsStream.__new__(EffectsStream)
+        stream.processed_close_claimable_balance_counter = MagicMock()
+        stream.save_cursor = MagicMock()
+        return stream
+
+    @patch('aqua_voting_tracker.voting.loaders.effects.task_parse_close_claimable_balance_effects')
+    def test_clawed_back_balance_is_closed(self, close_task):
+        asset_code, asset_issuer = settings.VOTING_ASSETS[0].split(':')
+        effects = [
+            {
+                'type': 'claimable_balance_clawed_back',
+                'balance_id': self.balance_id,
+                'created_at': '2021-12-06T18:20:00Z',
+                'paging_token': '1-1',
+            },
+            {
+                'type': 'account_credited',
+                'account': asset_issuer,
+                'asset_type': 'credit_alphanum12',
+                'asset_code': asset_code,
+                'asset_issuer': asset_issuer,
+                'amount': '5.0000000',
+                'created_at': '2021-12-06T18:20:00Z',
+                'paging_token': '1-2',
+            },
+        ]
+
+        self._stream().handle_operation_effects(effects)
+
+        close_task.delay.assert_called_once_with(effects)
