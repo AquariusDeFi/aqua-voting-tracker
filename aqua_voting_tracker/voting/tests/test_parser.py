@@ -298,3 +298,15 @@ class ParseClaimBackPredicateTests(TestCase):
     def test_relative_claim_back_predicate_is_rejected_from_effects(self):
         with self.assertRaisesRegex(VoteParsingError, 'Invalid predicate.'):
             parse_claimable_balance_from_effects(self._effects({'not': {'rel_before': '3600'}}))
+
+    def test_claim_back_date_out_of_range_is_rejected(self):
+        # Horizon writes a claim-back time after year 9999 with a longer year. The date parser raises
+        # ValueError for some year lengths and OverflowError for others.
+        for abs_before in ('10000-01-01T00:00:00Z', '9999999999-12-31T23:59:59Z', '99999999999-12-31T23:59:59Z'):
+            predicate = {'not': {'abs_before': abs_before}}
+            with self.subTest(abs_before=abs_before, source='claimable balance'):
+                with self.assertRaisesRegex(VoteParsingError, 'Invalid date format.'):
+                    parse_claimable_balance(self._claimable_balance(predicate))
+            with self.subTest(abs_before=abs_before, source='effects'):
+                with self.assertRaisesRegex(VoteParsingError, 'Invalid date format.'):
+                    parse_claimable_balance_from_effects(self._effects(predicate))

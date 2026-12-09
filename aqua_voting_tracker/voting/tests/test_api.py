@@ -278,6 +278,48 @@ class WhitelistedFilterTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {'count': 0, 'next': None, 'previous': None, 'results': []})
 
+    def test_multiget_without_usable_market_key_returns_empty_result(self):
+        self._make_snapshot('GBKNOWNKEYXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX', 10, timezone.now(),
+                            whitelisted_for_rewards=True)
+
+        for query in ('?market_key', '?market_key=', '?market_key=&market_key='):
+            with self.subTest(query=query):
+                response = self.client.get(MULTIGET_URL + query)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {'count': 0, 'next': None, 'previous': None, 'results': []})
+
+    def test_multiget_ignores_empty_market_key_values(self):
+        market_key = 'GBKNOWNKEYXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
+        timestamp = timezone.now()
+        self._make_snapshot(market_key, 10, timestamp, whitelisted_for_rewards=True)
+        self._make_snapshot('GBOTHERKEYXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX', 20, timestamp,
+                            whitelisted_for_rewards=True)
+
+        for query in (f'?market_key={market_key}&market_key=', f'?market_key=&market_key={market_key}'):
+            with self.subTest(query=query):
+                response = self.client.get(MULTIGET_URL + query)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual([result['market_key'] for result in response.json()['results']], [market_key])
+
+    def test_top_lists_return_each_tied_market_once_across_pages(self):
+        timestamp = timezone.now()
+        market_keys = [f'G{index:055d}' for index in range(100)]
+        for market_key in market_keys:
+            self._make_snapshot(market_key, 5, timestamp, whitelisted_for_rewards=True)
+
+        for url in (TOP_VOTED_URL, TOP_VOLUME_URL):
+            with self.subTest(url=url):
+                returned = []
+                for page in range(1, 11):
+                    response = self.client.get(url, {'limit': 10, 'page': page})
+
+                    self.assertEqual(response.status_code, 200)
+                    returned += [result['market_key'] for result in response.json()['results']]
+
+                self.assertCountEqual(returned, market_keys)
+
 
 class MarketKeyVotesTestCase(TestCase):
     market_key = 'G' + 'M' * 55

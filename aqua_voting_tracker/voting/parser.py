@@ -23,7 +23,9 @@ def parse_claim_after_predicate(predicate: dict) -> Optional[datetime]:
     if abs_after:
         try:
             return date_parse(abs_after)
-        except ValueError:
+        except (ValueError, OverflowError):
+            # A claim-back time after year 9999 does not fit a datetime; depending on the length of its year,
+            # the date parser raises either of these errors.
             raise VoteParsingError('Invalid date format.')
 
     return None

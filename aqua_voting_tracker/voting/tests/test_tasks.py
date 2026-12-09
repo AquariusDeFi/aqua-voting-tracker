@@ -12,6 +12,7 @@ from dateutil.parser import parse as date_parse
 from stellar_sdk.client.response import Response
 from stellar_sdk.exceptions import ConnectionError, NotFoundError
 
+from aqua_voting_tracker.voting.loaders.effects import EffectsStream
 from aqua_voting_tracker.voting.models import Vote
 from aqua_voting_tracker.voting.parser import parse_claimable_balance
 from aqua_voting_tracker.voting.tasks import (
@@ -88,6 +89,25 @@ class LoadNewClaimableBalancesTests(TransactionTestCase):
         new_vote = self._claimable_balance(2)
         cache.get.return_value = 'cursor-before-page'
         load_all_records.return_value = [without_time, new_vote]
+
+        task_load_new_claimable_balances.run()
+
+        self.assertEqual(list(Vote.objects.values_list('balance_id', flat=True)), [new_vote['id']])
+        cache.set.assert_called_once_with(
+            CLAIMABLE_BALANCES_CURSOR_CACHE_KEY,
+            new_vote['paging_token'],
+            None,
+        )
+
+    @patch('aqua_voting_tracker.voting.tasks.Server')
+    @patch('aqua_voting_tracker.voting.tasks.load_all_records')
+    @patch('aqua_voting_tracker.voting.tasks.cache')
+    def test_balance_with_claim_back_date_out_of_range_is_skipped(self, cache, load_all_records, _server):
+        out_of_range = self._claimable_balance(1)
+        out_of_range['claimants'][1]['predicate']['not']['abs_before'] = '9999999999-12-31T23:59:59Z'
+        new_vote = self._claimable_balance(2)
+        cache.get.return_value = 'cursor-before-page'
+        load_all_records.return_value = [out_of_range, new_vote]
 
         task_load_new_claimable_balances.run()
 
@@ -262,6 +282,21 @@ class UpdateClaimBackTimeTests(TransactionTestCase):
         self.assertIsInstance(logs.records[0].exc_info[1], ConnectionError)
         cache.delete.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY)
 
+    @patch('aqua_voting_tracker.voting.tasks.CLAIM_BACK_BUNCH_LIMIT', 2)
+    @patch('aqua_voting_tracker.voting.tasks._bunch_update_claim_back_time', new_callable=AsyncMock)
+    @patch('aqua_voting_tracker.voting.tasks.cache')
+    def test_votes_are_taken_in_id_order(self, cache, bunch_update):
+        locked_until = timezone.now() - timezone.timedelta(days=1)
+        votes = [VoteFactory(locked_until=locked_until) for _ in range(3)]
+        # An updated row is written to a new place in the table, after the rows created later.
+        Vote.objects.filter(id=votes[0].id).update(amount=1)
+        cache.get.return_value = None
+
+        task_update_claim_back_time.run()
+
+        self.assertEqual([vote.id for vote in bunch_update.call_args.args[0]], [votes[0].id, votes[1].id])
+        cache.set.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY, votes[1].id, None)
+
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
 class VoteClosedBeforeCreationTests(TestCase):
@@ -359,3 +394,41 @@ class VoteClosedBeforeCreationTests(TestCase):
 
         vote = Vote.objects.get(balance_id=self.balance_id)
         self.assertEqual(vote.claimed_back_at, date_parse(self.closed_at))
+
+
+class EffectsStreamCloseTests(TestCase):
+    balance_id = '00000000' + 'a' * 64
+
+    @staticmethod
+    def _stream():
+        # The constructor registers Prometheus metrics, which can be registered only once per process.
+        stream = EffectsStream.__new__(EffectsStream)
+        stream.processed_close_claimable_balance_counter = MagicMock()
+        stream.save_cursor = MagicMock()
+        return stream
+
+    @patch('aqua_voting_tracker.voting.loaders.effects.task_parse_close_claimable_balance_effects')
+    def test_clawed_back_balance_is_closed(self, close_task):
+        asset_code, asset_issuer = settings.VOTING_ASSETS[0].split(':')
+        effects = [
+            {
+                'type': 'claimable_balance_clawed_back',
+                'balance_id': self.balance_id,
+                'created_at': '2021-12-06T18:20:00Z',
+                'paging_token': '1-1',
+            },
+            {
+                'type': 'account_credited',
+                'account': asset_issuer,
+                'asset_type': 'credit_alphanum12',
+                'asset_code': asset_code,
+                'asset_issuer': asset_issuer,
+                'amount': '5.0000000',
+                'created_at': '2021-12-06T18:20:00Z',
+                'paging_token': '1-2',
+            },
+        ]
+
+        self._stream().handle_operation_effects(effects)
+
+        close_task.delay.assert_called_once_with(effects)
