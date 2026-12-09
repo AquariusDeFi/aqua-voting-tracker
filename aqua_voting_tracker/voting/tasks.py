@@ -128,7 +128,7 @@ async def _bunch_update_claim_back_time(votes: List[Vote]):
 @celery_app.task(ignore_result=True)
 def task_update_claim_back_time():
     now = timezone.now()
-    queryset = Vote.objects.filter(locked_until__lt=now, claimed_back_at__isnull=True)
+    queryset = Vote.objects.filter(locked_until__lt=now, claimed_back_at__isnull=True).order_by('id')
     cursor = cache.get(CLAIM_BACK_CURSOR_CACHE_KEY)
     if cursor:
         queryset = queryset.filter(id__gt=cursor)

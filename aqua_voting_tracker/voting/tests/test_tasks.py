@@ -262,6 +262,21 @@ class UpdateClaimBackTimeTests(TransactionTestCase):
         self.assertIsInstance(logs.records[0].exc_info[1], ConnectionError)
         cache.delete.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY)
 
+    @patch('aqua_voting_tracker.voting.tasks.CLAIM_BACK_BUNCH_LIMIT', 2)
+    @patch('aqua_voting_tracker.voting.tasks._bunch_update_claim_back_time', new_callable=AsyncMock)
+    @patch('aqua_voting_tracker.voting.tasks.cache')
+    def test_votes_are_taken_in_id_order(self, cache, bunch_update):
+        locked_until = timezone.now() - timezone.timedelta(days=1)
+        votes = [VoteFactory(locked_until=locked_until) for _ in range(3)]
+        # An updated row is written to a new place in the table, after the rows created later.
+        Vote.objects.filter(id=votes[0].id).update(amount=1)
+        cache.get.return_value = None
+
+        task_update_claim_back_time.run()
+
+        self.assertEqual([vote.id for vote in bunch_update.call_args.args[0]], [votes[0].id, votes[1].id])
+        cache.set.assert_called_once_with(CLAIM_BACK_CURSOR_CACHE_KEY, votes[1].id, None)
+
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
 class VoteClosedBeforeCreationTests(TestCase):
