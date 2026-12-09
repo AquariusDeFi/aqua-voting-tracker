@@ -6,7 +6,7 @@
 [![Forks][forks-shield]][forks-url]
 [![Stargazers][stars-shield]][stars-url]
 [![Issues][issues-shield]][issues-url]
-[![MIT License][license-shield]][license-url]
+[![License: BSL 1.1][license-shield]][license-url]
 
 
 
@@ -174,6 +174,6 @@ Project Link: [https://github.com/AquaToken/aqua-voting-tracker](https://github.
 [stars-url]: https://github.com/AquaToken/aqua-voting-tracker/stargazers
 [issues-shield]: https://img.shields.io/github/issues/AquaToken/aqua-voting-tracker.svg?style=for-the-badge
 [issues-url]: https://github.com/AquaToken/aqua-voting-tracker/issues
-[license-shield]: https://img.shields.io/github/license/AquaToken/aqua-voting-tracker.svg?style=for-the-badge
-[license-url]: https://github.com/AquaToken/aqua-voting-tracker/blob/master/LICENSE.txt
+[license-shield]: https://img.shields.io/badge/license-BSL%201.1-blue.svg?style=for-the-badge
+[license-url]: https://github.com/AquariusDeFi/aqua-voting-tracker/blob/master/LICENSE
 [product-screenshot]: images/screenshot.png
