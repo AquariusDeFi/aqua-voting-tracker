@@ -1,14 +1,21 @@
 from datetime import datetime, timezone
 from decimal import Decimal
-from unittest import TestCase
 
 from django.conf import settings
+from django.test import SimpleTestCase, override_settings
 
 from aqua_voting_tracker.voting.exceptions import VoteParsingError
 from aqua_voting_tracker.voting.parser import parse_claimable_balance, parse_claimable_balance_from_effects
 
 
-class ParseClaimableBalanceTests(TestCase):
+TEST_ISSUER = 'GBY6X4AJJEXS536TRURTET5AXETIQFICOM6LTTIIUF7G77F6FSVGZAIO'
+
+
+@override_settings(
+    VOTING_ASSETS=['TEST:' + TEST_ISSUER, 'TEST2:' + TEST_ISSUER],
+    VOTING_BALANCES_DISTRIBUTOR=TEST_ISSUER,
+)
+class ParseClaimableBalanceTests(SimpleTestCase):
     def test_common_case(self):
         claimable_balance = {
             'id': '00000000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
@@ -96,7 +103,11 @@ class ParseClaimableBalanceTests(TestCase):
         self.assertEqual(vote.locked_until, datetime(2022, 6, 6, 18, 15, 25, tzinfo=timezone.utc))
 
 
-class ParseClaimableBalanceEffectTests(TestCase):
+@override_settings(
+    VOTING_ASSETS=['TEST:' + TEST_ISSUER, 'TEST2:' + TEST_ISSUER],
+    VOTING_BALANCES_DISTRIBUTOR=TEST_ISSUER,
+)
+class ParseClaimableBalanceEffectTests(SimpleTestCase):
     def test_common_case(self):
         effects = [
             {
@@ -258,7 +269,7 @@ class ParseClaimableBalanceEffectTests(TestCase):
         self.assertEqual(vote.locked_until, datetime(2022, 6, 6, 18, 15, 25, tzinfo=timezone.utc))
 
 
-class ParseClaimBackPredicateTests(TestCase):
+class ParseClaimBackPredicateTests(SimpleTestCase):
     balance_id = '00000000' + 'a' * 64
     voting_account = 'G' + 'V' * 55
     market_key = 'G' + 'M' * 55

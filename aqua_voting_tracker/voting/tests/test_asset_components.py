@@ -2,6 +2,7 @@ import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 
+from django.conf import settings
 from django.test import TestCase
 
 from aqua_voting_tracker.voting.models import Vote
@@ -51,6 +52,10 @@ class VoteAssetComponentsTests(TestCase):
         second = self.client.get(self.url + '&include_assets=1&limit=1&page=2').json()
         self.assertEqual([first['results'][0]['voting_account'], second['results'][0]['voting_account']], ['B', 'C'])
         self.assertEqual(second['results'][0]['asset_votes'], [{'asset': 'upvote:issuer', 'votes_value': '10.0000000'}])
+        expected_network = hashlib.sha256(settings.STELLAR_PASSPHRASE.encode()).hexdigest()
+        for page in (first, second):
+            self.assertEqual(page['count'], 2)
+            self.assertEqual(page['network_id'], expected_network)
         self.assertEqual(first['as_of'], second['as_of'])
         self.assertEqual(first['view_id'], second['view_id'])
 
