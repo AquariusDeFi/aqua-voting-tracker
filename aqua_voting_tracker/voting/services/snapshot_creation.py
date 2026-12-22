@@ -72,7 +72,7 @@ class SnapshotCreationUseCase:
             SnapshotRecord(
                 market_key=market_key['account_id'],
                 upvote_account_id=market_key['upvote_account_id'],
-                # marketkeys-tracker no longer exposes downvote fields
+                # marketkeys-tracker does not return downvote fields, so they default to empty values
                 downvote_account_id=market_key.get('downvote_account_id'),
                 voting_boost=Decimal(market_key.get('voting_boost', 0)),
                 downvote_immunity=market_key.get('downvote_immunity', False),
@@ -107,8 +107,8 @@ class SnapshotCreationUseCase:
 
             if not snapshot_record.downvote_immunity:
                 for stat in downvote_stats:
-                    # Downvotes are no longer subtracted — markets are ranked on GROSS upvotes.
-                    # downvote_value / downvote_assets are still recorded for history (columns kept).
+                    # Downvotes are not subtracted from votes_value — markets are ranked on GROSS upvotes.
+                    # downvote_value / downvote_assets record the downvotes alongside.
                     snapshot_record.downvote_value += stat['votes_value']
                     snapshot_record.voting_amount += stat['voting_amount']
                     snapshot_record.downvote_assets.append(SnapshotAssetRecord(

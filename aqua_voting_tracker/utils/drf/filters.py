@@ -16,10 +16,11 @@ class MultiGetFilterBackend(BaseFilterBackend):
             return queryset
 
         query_params = request.query_params
-        filter_field = next((field for field in available_filter_fields if query_params.get(field)), None)
+        filter_field = next((field for field in available_filter_fields if field in query_params), None)
         if not filter_field:
             return queryset
 
-        filter_value = query_params.getlist(filter_field)[:self.max_page_size]
+        # Empty values match nothing, so a request without a non-empty value gets an empty result.
+        filter_value = [value for value in query_params.getlist(filter_field) if value][:self.max_page_size]
         validate_no_nul_characters(*filter_value)
         return queryset.filter(**{filter_field + '__in': filter_value})

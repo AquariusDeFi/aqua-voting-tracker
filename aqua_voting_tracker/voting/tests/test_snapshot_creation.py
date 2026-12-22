@@ -1,5 +1,6 @@
 from decimal import Decimal
 from typing import Iterable, List
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone
@@ -8,6 +9,7 @@ from dateutil.parser import parse as date_parse
 
 from aqua_voting_tracker.utils.tests import fake
 from aqua_voting_tracker.voting.marketkeys.base import BaseMarketKeysProvider
+from aqua_voting_tracker.voting.marketkeys.requests import MARKET_KEYS_REQUEST_TIMEOUT, ApiMarketKeysProvider
 from aqua_voting_tracker.voting.models import VotingSnapshot
 from aqua_voting_tracker.voting.services.snapshot_creation import (
     SnapshotAssetRecord,
@@ -149,6 +151,23 @@ class TestMarketKeysProvider(BaseMarketKeysProvider):
                 result[md['account_id']] = md
 
         return list(result.values())
+
+
+@patch('aqua_voting_tracker.voting.marketkeys.requests.requests.get')
+class ApiMarketKeysProviderTestCase(TestCase):
+    def test_list_request_has_timeout(self, requests_get):
+        requests_get.return_value.json.return_value = {'results': [], 'next': None}
+
+        list(ApiMarketKeysProvider())
+
+        self.assertEqual(requests_get.call_args.kwargs.get('timeout'), MARKET_KEYS_REQUEST_TIMEOUT)
+
+    def test_multiple_request_has_timeout(self, requests_get):
+        requests_get.return_value.json.return_value = {'results': []}
+
+        list(ApiMarketKeysProvider().get_multiple([fake.stellar_public_key()]))
+
+        self.assertEqual(requests_get.call_args.kwargs.get('timeout'), MARKET_KEYS_REQUEST_TIMEOUT)
 
 
 class SnapshotCreationMarketsDataTestCase(TestCase):

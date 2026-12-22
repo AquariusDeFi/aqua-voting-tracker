@@ -86,7 +86,7 @@ class RewardsCalculator:
             yield market_reward
 
     def calculate_shares(self, reward_zone: Iterable[MarketReward]) -> Iterable[MarketReward]:
-        # Cap-only, no redistribution (decision 2026-06-01, Глеб + Roman).
+        # Shares are capped and the capped excess is not redistributed.
         # Each market's share is its vote fraction of the FULL voting denominator
         # (self.total_voting_value, including non-eligible / non-whitelisted votes),
         # clamped at REWARD_MAX_SHARE. The capped excess is NOT spread across other
@@ -94,8 +94,7 @@ class RewardsCalculator:
         # with 43% of the votes earns exactly the 10% cap and the other 33pp are
         # simply not emitted — small pairs keep their raw share (e.g. 0.5% -> 35k),
         # they are not lifted toward the cap. Total dispersion falls below
-        # TOTAL_REWARDS by the capped excess plus the non-eligible vote share; this
-        # sub-7M payout is intended for the whitelist transition period.
+        # TOTAL_REWARDS by the capped excess plus the non-eligible vote share.
         for market_reward in reward_zone:
             share = market_reward.votes_value / self.total_voting_value
 
