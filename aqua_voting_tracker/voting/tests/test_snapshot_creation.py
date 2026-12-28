@@ -307,7 +307,7 @@ class SnapshotCreationVotesValueTestCase(TestCase):
         self.assertEqual(snapshot[1].voting_amount, 3)
         self.assertEqual(snapshot[1].votes_value, Decimal(20))
 
-    def test_downvotes_are_recorded_without_reducing_gross_upvotes(self):
+    def test_downvotes_are_recorded_without_reducing_rank_weight(self):
         snapshot = list(self.use_case.set_votes_value(self.snapshot, {
             self.snapshot_record1.upvote_account_id: [
                 {
