@@ -24,17 +24,17 @@ class SnapshotCreationVoteAggregationTestCase(TestCase):
     def test_base_get_votes_aggregation(self):
         market_key1 = fake.stellar_public_key()
         market_key2 = fake.stellar_public_key()
-        VoteFactory(
+        vote1 = VoteFactory(
             market_key=market_key1,
             amount=Decimal(10),
             locked_at=date_parse('2024-12-06T12:00:00Z'),
         )
-        VoteFactory(
+        vote2 = VoteFactory(
             market_key=market_key1,
             amount=Decimal(20),
             locked_at=date_parse('2024-12-05T12:00:00Z'),
         )
-        VoteFactory(
+        vote3 = VoteFactory(
             market_key=market_key2,
             amount=Decimal(27),
             locked_at=date_parse('2024-12-04T12:00:00Z'),
@@ -42,18 +42,21 @@ class SnapshotCreationVoteAggregationTestCase(TestCase):
 
         votes_aggregation = self.use_case.get_votes_aggregation(date_parse('2024-12-06T13:00:00Z'))
 
+        self.assertCountEqual(
+            votes_aggregation[market_key1][0].pop('voting_accounts'),
+            [vote1.voting_account, vote2.voting_account],
+        )
         self.assertDictEqual(votes_aggregation, {
             market_key1: [{
                 'market_key': market_key1,
                 'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                 'votes_value': Decimal(30),
-                'voting_amount': 2,
             }],
             market_key2: [{
                 'market_key': market_key2,
                 'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                 'votes_value': Decimal(27),
-                'voting_amount': 1,
+                'voting_accounts': [vote3.voting_account],
             }],
         })
 
@@ -78,13 +81,13 @@ class SnapshotCreationVoteAggregationTestCase(TestCase):
                 'market_key': vote1.market_key,
                 'asset': vote1.asset,
                 'votes_value': vote1.amount,
-                'voting_amount': 1,
+                'voting_accounts': [vote1.voting_account],
             }],
             vote2.market_key: [{
                 'market_key': vote2.market_key,
                 'asset': vote2.asset,
                 'votes_value': vote2.amount,
-                'voting_amount': 1,
+                'voting_accounts': [vote2.voting_account],
             }],
         })
 
@@ -107,13 +110,13 @@ class SnapshotCreationVoteAggregationTestCase(TestCase):
                     'market_key': market_key,
                     'asset': vote1.asset,
                     'votes_value': vote1.amount,
-                    'voting_amount': 1,
+                    'voting_accounts': [vote1.voting_account],
                 },
                 {
                     'market_key': market_key,
                     'asset': vote2.asset,
                     'votes_value': vote2.amount,
-                    'voting_amount': 1,
+                    'voting_accounts': [vote2.voting_account],
                 },
             ]
         })
@@ -149,6 +152,67 @@ class TestMarketKeysProvider(BaseMarketKeysProvider):
                 result[md['account_id']] = md
 
         return list(result.values())
+
+
+class UniqueMarketVotersTestCase(TestCase):
+    def setUp(self):
+        self.timestamp = timezone.now()
+        self.use_case = SnapshotCreationUseCase(TestMarketKeysProvider([
+            {'upvote': 'first', 'downvote': 'down'},
+            {'upvote': 'second', 'downvote': 'immune', 'downvote_immunity': True},
+        ]))
+
+    def vote(self, account, asset, market='first', **kwargs):
+        VoteFactory(
+            market_key=market, voting_account=account, asset=asset, amount=Decimal(5),
+            locked_at=self.timestamp, **kwargs,
+        )
+
+    def test_one_account_across_assets_and_balances(self):
+        self.vote('A', 'upvoteICE')
+        self.vote('A', 'upvoteICE')
+        self.vote('A', 'dICE')
+
+        self.use_case.create_snapshot(self.timestamp)
+
+        market = VotingSnapshot.objects.get(market_key='first')
+        self.assertEqual(market.votes_value, Decimal(15))
+        self.assertEqual({a['asset']: a['votes_count'] for a in market.extra['upvote_assets']},
+                         {'upvoteICE': 1, 'dICE': 1})
+        self.assertEqual(market.voting_amount, 1)
+
+    def test_accounts_count_once_per_market_including_delegated_only(self):
+        for account in ('A', 'B'):
+            self.vote(account, 'AQUA')
+            self.vote(account, 'upvoteICE')
+        self.vote('A', 'dICE', 'second')
+        self.vote('B', 'dICE', 'second', claimed_back_at=self.timestamp)
+
+        with self.assertNumQueries(1):
+            stats = self.use_case.get_votes_aggregation(self.timestamp)
+            markets = self.use_case.get_markets_data(stats.keys())
+            results = {row.market_key: row for row in self.use_case.set_votes_value(markets, stats)}
+
+        self.assertEqual(results['second'].voting_amount, 1)
+        self.assertEqual(results['first'].votes_value, Decimal(20))
+        self.assertEqual(results['first'].voting_amount, 2)
+
+    def test_opposite_directions_overlap_unless_downvotes_are_ignored(self):
+        for up, down in [('first', 'down'), ('second', 'immune')]:
+            self.vote('A', 'AQUA', up)
+            self.vote('A', 'downvoteICE', down)
+            self.vote('B', 'downvoteICE', down)
+
+        self.use_case.create_snapshot(self.timestamp)
+
+        immune = VotingSnapshot.objects.get(market_key='second')
+        self.assertEqual(immune.voting_amount, 1)
+        self.assertEqual(immune.extra['downvote_assets'], [])
+        market = VotingSnapshot.objects.get(market_key='first')
+        self.assertEqual(market.votes_value, Decimal(5))
+        self.assertEqual(market.downvote_value, Decimal(10))
+        self.assertEqual(market.extra['downvote_assets'][0]['votes_count'], 2)
+        self.assertEqual(market.voting_amount, 2)
 
 
 class SnapshotCreationMarketsDataTestCase(TestCase):
@@ -285,14 +349,14 @@ class SnapshotCreationVotesValueTestCase(TestCase):
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(10),
-                    'voting_amount': 1,
+                    'voting_accounts': ['A'],
                 },
             ],
             self.snapshot_record2.upvote_account_id: [
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(20),
-                    'voting_amount': 3,
+                    'voting_accounts': ['A', 'B', 'C'],
                 },
             ],
         }))
@@ -313,21 +377,21 @@ class SnapshotCreationVotesValueTestCase(TestCase):
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(10),
-                    'voting_amount': 3,
+                    'voting_accounts': ['A', 'B', 'C'],
                 },
             ],
             self.snapshot_record1.downvote_account_id: [
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(6),
-                    'voting_amount': 1,
+                    'voting_accounts': ['D'],
                 },
             ],
             self.snapshot_record2.downvote_account_id: [
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(3),
-                    'voting_amount': 1,
+                    'voting_accounts': ['A'],
                 },
             ],
         }))
@@ -348,19 +412,19 @@ class SnapshotCreationVotesValueTestCase(TestCase):
                 {
                     'asset': 'VOTE1:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(5),
-                    'voting_amount': 2,
+                    'voting_accounts': ['A', 'B'],
                 },
                 {
                     'asset': 'VOTE2:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(3),
-                    'voting_amount': 1,
+                    'voting_accounts': ['C'],
                 },
             ],
             self.snapshot_record1.downvote_account_id: [
                 {
                     'asset': 'VOTE3:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(7),
-                    'voting_amount': 1,
+                    'voting_accounts': ['D'],
                 },
             ],
         }))
@@ -393,28 +457,28 @@ class SnapshotCreationVotesValueTestCase(TestCase):
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(5),
-                    'voting_amount': 2,
+                    'voting_accounts': ['A', 'B'],
                 },
             ],
             self.snapshot_record1.downvote_account_id: [
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(2),
-                    'voting_amount': 1,
+                    'voting_accounts': ['C'],
                 },
             ],
             self.snapshot_record2.upvote_account_id: [
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(3),
-                    'voting_amount': 2,
+                    'voting_accounts': ['A', 'B'],
                 },
             ],
             self.snapshot_record2.downvote_account_id: [
                 {
                     'asset': 'VOTE:GAT3XHMN2WXG62BDC3JGNANIA2Y53BCUAHO6B5UFZM2EITZRRYKEBGQ6',
                     'votes_value': Decimal(1),
-                    'voting_amount': 1,
+                    'voting_accounts': ['C'],
                 },
             ],
         }))

@@ -1,3 +1,4 @@
+from django.contrib.postgres.aggregates import ArrayAgg
 from django.db import models
 
 
@@ -20,7 +21,7 @@ class VoteQuerySet(models.QuerySet):
     def annotate_stats(self):
         return self.values('market_key', 'asset').annotate(
             votes_value=models.Sum('amount'),
-            voting_amount=models.Count('voting_account', distinct=True),
+            voting_accounts=ArrayAgg('voting_account', distinct=True),
         )
 
     def annotate_by_voting_account(self):
