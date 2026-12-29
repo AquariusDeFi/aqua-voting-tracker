@@ -1,6 +1,13 @@
 from django.db import models
 
 
+class VoteIngestion(models.Model):
+    network_id = models.CharField(max_length=64, primary_key=True)
+    cursor = models.CharField(max_length=64)
+    started_at = models.DateTimeField()
+    processed_at = models.DateTimeField()
+
+
 class VoteQuerySet(models.QuerySet):
     def filter_lock_at(self, time_filter):
         return self.filter(locked_at__lte=time_filter, locked_until__gt=time_filter)
