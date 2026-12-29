@@ -17,7 +17,8 @@ from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 
 from aqua_voting_tracker.utils.drf.filters import MultiGetFilterBackend
-from aqua_voting_tracker.voting.models import Vote, VotingSnapshot
+from aqua_voting_tracker.utils.drf.validators import validate_no_nul_characters
+from aqua_voting_tracker.voting.models import Vote, VoteIngestion, VotingSnapshot
 from aqua_voting_tracker.voting.pagination import BaseVotingPagination, FakePagination
 from aqua_voting_tracker.voting.serializers import (
     VotingAccountAssetStatsSerializer,
@@ -93,9 +94,10 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         timestamp = self.request.query_params.get(self.timestamp_param)
         try:
             timestamp = datetime.utcfromtimestamp(int(timestamp)).replace(tzinfo=timezone.utc)
-        except (ValueError, OverflowError):
+        except (ValueError, OverflowError, OSError):
             raise ParseError()
 
+        validate_no_nul_characters(self.kwargs.get('market_key', ''))
         votes = Vote.objects.filter(
             market_key=self.kwargs.get('market_key', ''),
         ).filter_exist_at(
@@ -116,7 +118,7 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         Insert current timestamp into query params. It needed to avoid timestamp shifting at pagination.
         """
         query_string = self.request._request.META.get('QUERY_STRING')
-        if f'{self.timestamp_param}=' in query_string:
+        if self.request.query_params.get(self.timestamp_param):
             return
 
         now = int(timezone.now().timestamp())
@@ -136,14 +138,21 @@ class VotingAccountStatsView(ListModelMixin, GenericAPIView):
         # The optional service view is bounded. Its fingerprint covers the whole
         # market, so delayed ingestion between pages cannot silently change the
         # denominator. All weights/components are read by one aggregate SELECT.
-        rows = list(self.get_queryset()[:10001])
+        queryset = self.get_queryset()
+        network_id = hashlib.sha256(settings.STELLAR_PASSPHRASE.encode()).hexdigest()
+        # Read progress before evaluating the votes. At the checkpoint's own
+        # timestamp there may still be unprocessed operations.
+        progress = VoteIngestion.objects.filter(pk=network_id).first()
+        through = None
+        if progress and progress.started_at.timestamp() < int(request.query_params[self.timestamp_param]):
+            through = int(progress.processed_at.timestamp()) - 1
+        rows = list(queryset[:10001])
         if len(rows) > 10000:
             raise APIException('The component view exceeds 10000 voting accounts.')
         data = self.get_serializer(rows, many=True).data
-        network_id = hashlib.sha256(settings.STELLAR_PASSPHRASE.encode()).hexdigest()
         contents = {'as_of': int(request.query_params[self.timestamp_param]), 'network_id': network_id,
                     'market_key': self.kwargs['market_key'], 'results': data}
         view_id = hashlib.sha256(json.dumps(contents, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         response = self.get_paginated_response(self.paginate_queryset(data))
-        response.data.update(as_of=contents['as_of'], network_id=network_id, view_id=view_id)
+        response.data.update(as_of=contents['as_of'], network_id=network_id, view_id=view_id, ingested_through=through)
         return response

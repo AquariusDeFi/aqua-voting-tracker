@@ -2,9 +2,10 @@ import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 
+from django.conf import settings
 from django.test import TestCase
 
-from aqua_voting_tracker.voting.models import Vote
+from aqua_voting_tracker.voting.models import Vote, VoteIngestion
 
 
 class VoteAssetComponentsTests(TestCase):
@@ -41,6 +42,22 @@ class VoteAssetComponentsTests(TestCase):
         self.assertEqual(row['votes_value'], '12.0000001')
         self.assertEqual(row['asset_votes'][0]['votes_value'], '12.0000000')
 
+    def test_requires_ordered_stream_on_both_sides_of_timestamp(self):
+        def through():
+            return self.client.get(self.url + '&include_assets=1').json()['ingested_through']
+
+        self.assertIsNone(through())
+        checkpoint = VoteIngestion.objects.create(
+            network_id=hashlib.sha256(settings.STELLAR_PASSPHRASE.encode()).hexdigest(),
+            started_at=self.at - timedelta(seconds=5), processed_at=self.at, cursor='1')
+        self.assertLess(through(), int(self.at.timestamp()))
+        checkpoint.processed_at += timedelta(seconds=5)
+        checkpoint.save()
+        self.assertEqual(through(), int(self.at.timestamp()) + 4)
+        checkpoint.started_at = self.at
+        checkpoint.save()
+        self.assertIsNone(through())
+
     def test_default_response_is_unchanged(self):
         row = self.client.get(self.url).json()['results'][0]
         self.assertEqual(set(row), {'voting_account', 'votes_value'})
@@ -51,6 +68,10 @@ class VoteAssetComponentsTests(TestCase):
         second = self.client.get(self.url + '&include_assets=1&limit=1&page=2').json()
         self.assertEqual([first['results'][0]['voting_account'], second['results'][0]['voting_account']], ['B', 'C'])
         self.assertEqual(second['results'][0]['asset_votes'], [{'asset': 'upvote:issuer', 'votes_value': '10.0000000'}])
+        expected_network = hashlib.sha256(settings.STELLAR_PASSPHRASE.encode()).hexdigest()
+        for page in (first, second):
+            self.assertEqual(page['count'], 2)
+            self.assertEqual(page['network_id'], expected_network)
         self.assertEqual(first['as_of'], second['as_of'])
         self.assertEqual(first['view_id'], second['view_id'])
 

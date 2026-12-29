@@ -1,5 +1,7 @@
 from rest_framework.filters import BaseFilterBackend
 
+from aqua_voting_tracker.utils.drf.validators import validate_no_nul_characters
+
 
 class MultiGetFilterBackend(BaseFilterBackend):
     filter_fields_param = 'multiget_filter_fields'
@@ -19,4 +21,5 @@ class MultiGetFilterBackend(BaseFilterBackend):
             return queryset
 
         filter_value = query_params.getlist(filter_field)[:self.max_page_size]
+        validate_no_nul_characters(*filter_value)
         return queryset.filter(**{filter_field + '__in': filter_value})

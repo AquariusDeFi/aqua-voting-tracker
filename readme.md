@@ -6,7 +6,7 @@
 [![Forks][forks-shield]][forks-url]
 [![Stargazers][stars-shield]][stars-url]
 [![Issues][issues-shield]][issues-url]
-[![MIT License][license-shield]][license-url]
+[![License: BSL 1.1][license-shield]][license-url]
 
 
 
@@ -174,6 +174,24 @@ Project Link: [https://github.com/AquaToken/aqua-voting-tracker](https://github.
 [stars-url]: https://github.com/AquaToken/aqua-voting-tracker/stargazers
 [issues-shield]: https://img.shields.io/github/issues/AquaToken/aqua-voting-tracker.svg?style=for-the-badge
 [issues-url]: https://github.com/AquaToken/aqua-voting-tracker/issues
-[license-shield]: https://img.shields.io/github/license/AquaToken/aqua-voting-tracker.svg?style=for-the-badge
-[license-url]: https://github.com/AquaToken/aqua-voting-tracker/blob/master/LICENSE.txt
+[license-shield]: https://img.shields.io/badge/license-BSL%201.1-blue.svg?style=for-the-badge
+[license-url]: https://github.com/AquariusDeFi/aqua-voting-tracker/blob/master/LICENSE
 [product-screenshot]: images/screenshot.png
+
+### Ordered vote ingestion
+
+Drain the old stream and its outstanding parse jobs before applying voting
+migration 0012. Verify the starting cursor and reconcile existing votes and
+closures before enabling contract attribution. Run a single ordered effects
+consumer per network. It commits relevant operations synchronously before
+persisting progress. Restart uses the database cursor and can replay one ledger.
+Do not skip a gap in history. Restore a verified baseline and replay first.
+
+The component view reports ingested_through in Unix seconds. A requested time
+must be strictly later than the start of coverage and no later than this value.
+Null or insufficient progress requires a retry against the same snapshot.
+
+Monitor progress and investigate any legacy poller discoveries of votes or
+closures older than the checkpoint. Suspend consumption of affected snapshots
+until the ordered history has been reconciled. A competing consumer changing
+the checkpoint stops the stale stream.
