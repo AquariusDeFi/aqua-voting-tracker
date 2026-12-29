@@ -51,6 +51,8 @@ class EffectsStream(PrometheusMetricsMixin, BunchedByOperationsEffectsStreamWork
         return hashlib.sha256(settings.STELLAR_PASSPHRASE.encode()).hexdigest()
 
     def load_cursor(self) -> Optional[str]:
+        self.effects_bunch = []
+        self.current_operation_id = None
         checkpoint = VoteIngestion.objects.filter(pk=self.network_id).first()
         self.last_timestamp = checkpoint.processed_at if checkpoint else None
         return checkpoint.cursor if checkpoint else cache.get(self.cursor_cache_key)
@@ -63,11 +65,12 @@ class EffectsStream(PrometheusMetricsMixin, BunchedByOperationsEffectsStreamWork
             return
         if self.last_timestamp and at < self.last_timestamp:
             raise ValueError('Effects stream regressed')
-        record, created = VoteIngestion.objects.get_or_create(
-            pk=self.network_id, defaults=dict(started_at=at, processed_at=at, cursor=effect['paging_token']))
-        if not created:
-            VoteIngestion.objects.filter(pk=record.pk, processed_at__lt=at).update(
-                processed_at=at, cursor=effect['paging_token'])
+        if self.last_timestamp is None:
+            VoteIngestion.objects.create(network_id=self.network_id, started_at=at,
+                                         processed_at=at, cursor=effect['paging_token'])
+        elif not VoteIngestion.objects.filter(pk=self.network_id, processed_at=self.last_timestamp).update(
+                processed_at=at, cursor=effect['paging_token']):
+            raise RuntimeError('Vote ingestion checkpoint changed. Check for another consumer.')
         self.last_timestamp = at
         cache.set(self.cursor_cache_key, effect['paging_token'], None)
 

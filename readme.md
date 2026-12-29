@@ -190,3 +190,8 @@ Do not skip a gap in history. Restore a verified baseline and replay first.
 The component view reports ingested_through in Unix seconds. A requested time
 must be strictly later than the start of coverage and no later than this value.
 Null or insufficient progress requires a retry against the same snapshot.
+
+Monitor progress and investigate any legacy poller discoveries of votes or
+closures older than the checkpoint. Suspend consumption of affected snapshots
+until the ordered history has been reconciled. A competing consumer changing
+the checkpoint stops the stale stream.

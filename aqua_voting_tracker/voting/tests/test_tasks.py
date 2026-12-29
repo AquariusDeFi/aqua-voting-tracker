@@ -300,6 +300,19 @@ class VoteClosedBeforeCreationTests(TestCase):
             },
         ]
 
+    def test_stream_restart_drops_partial_batch_and_detects_concurrent_progress(self):
+        from aqua_voting_tracker.voting.loaders.effects import EffectsStream
+
+        first, second = object.__new__(EffectsStream), object.__new__(EffectsStream)
+        first.checkpoint(dict(created_at='2021-12-06T18:15:25Z', paging_token='1-1'))
+        second.effects_bunch = [{'type': 'claimable_balance_created'}]
+        self.assertEqual(second.load_cursor(), '1-1')
+        self.assertEqual(second.effects_bunch, [])
+        effect = dict(created_at=self.closed_at, paging_token='2-1')
+        first.checkpoint(effect)
+        with self.assertRaisesRegex(RuntimeError, 'another consumer'):
+            second.checkpoint(effect)
+
     def test_stream_progress_follows_committed_votes_and_survives_cache_loss(self):
         from aqua_voting_tracker.voting.loaders.effects import EffectsStream
 
