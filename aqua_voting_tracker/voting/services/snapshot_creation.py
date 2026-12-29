@@ -91,18 +91,19 @@ class SnapshotCreationUseCase:
             snapshot_record.upvote_value = 0
             snapshot_record.downvote_value = 0
             snapshot_record.votes_value = 0
-            snapshot_record.voting_amount = 0
+            # An account can vote with several assets and on both sides of a market.
+            voters = set()
             snapshot_record.upvote_assets = []
             snapshot_record.downvote_assets = []
 
             for stat in upvote_stats:
                 snapshot_record.upvote_value += stat['votes_value']
                 snapshot_record.votes_value += stat['votes_value']
-                snapshot_record.voting_amount += stat['voting_amount']
+                voters.update(stat['voting_accounts'])
                 snapshot_record.upvote_assets.append(SnapshotAssetRecord(
                     asset=stat['asset'],
                     votes_sum=str(stat['votes_value']),
-                    votes_count=stat['voting_amount'],
+                    votes_count=len(stat['voting_accounts']),
                 ))
 
             if not snapshot_record.downvote_immunity:
@@ -110,13 +111,14 @@ class SnapshotCreationUseCase:
                     # Downvotes are no longer subtracted — markets are ranked on GROSS upvotes.
                     # downvote_value / downvote_assets are still recorded for history (columns kept).
                     snapshot_record.downvote_value += stat['votes_value']
-                    snapshot_record.voting_amount += stat['voting_amount']
+                    voters.update(stat['voting_accounts'])
                     snapshot_record.downvote_assets.append(SnapshotAssetRecord(
                         asset=stat['asset'],
                         votes_sum=str(stat['votes_value']),
-                        votes_count=stat['voting_amount'],
+                        votes_count=len(stat['voting_accounts']),
                     ))
 
+            snapshot_record.voting_amount = len(voters)
             yield snapshot_record
 
     def apply_boost(self, snapshot: Iterable[SnapshotRecord]) -> Iterator[SnapshotRecord]:
