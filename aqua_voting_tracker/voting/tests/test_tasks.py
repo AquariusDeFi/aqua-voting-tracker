@@ -300,6 +300,39 @@ class VoteClosedBeforeCreationTests(TestCase):
             },
         ]
 
+    def test_stream_restart_drops_partial_batch_and_detects_concurrent_progress(self):
+        from aqua_voting_tracker.voting.loaders.effects import EffectsStream
+
+        first, second = object.__new__(EffectsStream), object.__new__(EffectsStream)
+        first.checkpoint(dict(created_at='2021-12-06T18:15:25Z', paging_token='1-1'))
+        second.effects_bunch = [{'type': 'claimable_balance_created'}]
+        self.assertEqual(second.load_cursor(), '1-1')
+        self.assertEqual(second.effects_bunch, [])
+        effect = dict(created_at=self.closed_at, paging_token='2-1')
+        first.checkpoint(effect)
+        with self.assertRaisesRegex(RuntimeError, 'another consumer'):
+            second.checkpoint(effect)
+
+    def test_stream_progress_follows_committed_votes_and_survives_cache_loss(self):
+        from aqua_voting_tracker.voting.loaders.effects import EffectsStream
+
+        stream = object.__new__(EffectsStream)
+        stream.processed_create_claimable_balance_counter = stream.processed_close_claimable_balance_counter = MagicMock()
+        create = self._create_effects()
+        create[-1]['paging_token'] = '1-1'
+        stream.handle_operation_effects(create)
+        self.assertTrue(Vote.objects.filter(balance_id=self.balance_id).exists())
+        close = self._close_effects()
+        close[-1].update(type='claimable_balance_clawed_back', paging_token='2-1')
+        with patch.object(Vote.objects, 'filter', side_effect=RuntimeError('database unavailable')):
+            with self.assertRaises(RuntimeError):
+                stream.handle_operation_effects(close)
+        cache.clear()
+        self.assertEqual(stream.load_cursor(), '1-1')
+        stream.handle_operation_effects(close)
+        self.assertIsNotNone(Vote.objects.get(balance_id=self.balance_id).claimed_back_at)
+        self.assertEqual(stream.load_cursor(), '2-1')
+
     def _claimable_balance(self):
         claimable_balance = LoadNewClaimableBalancesTests._claimable_balance(1)
         claimable_balance['id'] = self.balance_id
